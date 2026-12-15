@@ -1,0 +1,1263 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Claude's office</title>
+<style>
+  :root { --bg:#faf9f5; --fg:#1f1e1d; --muted:#6f6c65; --line:#e6e3da; --room:#ffffff;
+          --accent:#d97757; --run:#a86f06; --ok:#2f7d4f; --bad:#b3362b; --info:#3b6fb6; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#1f1e1d; --fg:#f0eee6; --muted:#a19e95; --line:#3a3834; --room:#2a2927;
+            --run:#e0a43a; --ok:#5cb784; --bad:#e2675b; --info:#79a4e0; }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.45 system-ui, sans-serif; background:var(--bg); color:var(--fg); }
+  :focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  [hidden] { display:none !important; }
+  header { position:sticky; top:0; z-index:5; background:var(--bg); border-bottom:1px solid var(--line);
+           padding:10px 16px; display:flex; gap:12px; align-items:center; }
+  h1 { font-size:13px; margin:0; color:var(--muted); font-weight:600; white-space:nowrap; }
+  #now { flex:1; min-width:0; margin:0; font-size:15px; font-weight:600;
+         white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #now.idle { color:var(--muted); font-weight:500; }
+  .dot { width:8px; height:8px; border-radius:50%; background:var(--muted); display:inline-block; flex:none; }
+  .dot.live { background:var(--ok); }
+  button { font:inherit; font-size:13px; padding:4px 10px; border:1px solid var(--line);
+           background:transparent; color:var(--fg); border-radius:6px; cursor:pointer; white-space:nowrap; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  button.danger { border-color:var(--bad); color:var(--bad); }
+  button.link { border:0; padding:0; color:var(--info); font-size:12px; text-decoration:underline; }
+  button:disabled { opacity:.5; cursor:default; }
+  input, select, textarea { font:inherit; font-size:13px; border:1px solid var(--line); border-radius:6px;
+                            background:var(--bg); color:var(--fg); padding:4px 8px; }
+
+  /* ---------- office ---------- */
+  #officebar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:12px 16px 0; }
+  #legend { color:var(--muted); font-size:12px; }
+  #office { position:relative; margin:12px 16px 16px; display:grid; gap:12px;
+            grid-template-columns:repeat(auto-fill, minmax(170px, 1fr)); }
+  .room { position:relative; background:var(--room); border:1px solid var(--line); border-radius:12px;
+          padding:12px; min-height:120px; transition:border-color .3s, box-shadow .3s; }
+  .room.active { border-color:var(--accent); box-shadow:0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent); }
+  .room .icon { font-size:26px; line-height:1; }
+  .room .name { font-weight:600; margin-top:6px; }
+  .room .what { color:var(--muted); font-size:12px; }
+  .room .count { position:absolute; top:10px; right:12px; font-size:12px; color:var(--muted);
+                 font-variant-numeric:tabular-nums; }
+
+  /* Claude character */
+  #claude { position:absolute; left:0; top:0; width:44px; height:44px; z-index:3; pointer-events:none;
+            transition:transform .7s cubic-bezier(.45,.05,.25,1); }
+  #claude .body { width:44px; height:44px; border-radius:50%; background:var(--accent);
+                  display:flex; align-items:center; justify-content:center; color:#fff;
+                  font-size:20px; box-shadow:0 3px 8px rgba(0,0,0,.2); }
+  #claude.walking .body { animation:bob .25s ease-in-out infinite alternate; }
+  #claude.working .body { animation:pulse 1.2s ease-in-out infinite; }
+  @keyframes bob { from { transform:translateY(0); } to { transform:translateY(-5px); } }
+  @keyframes pulse { 50% { transform:scale(1.08); } }
+  #bubble { position:absolute; bottom:52px; left:50%; transform:translateX(-50%);
+            background:var(--fg); color:var(--bg); font-size:12px; padding:4px 8px; border-radius:8px;
+            white-space:nowrap; max-width:240px; overflow:hidden; text-overflow:ellipsis; }
+  #bubble:empty { display:none; }
+
+  /* ---------- 3D office ---------- */
+  /* isolation keeps the 3D labels' z-indexes inside this box, under menus elsewhere on the page */
+  #office3d { display:none; position:relative; isolation:isolate; margin:12px 16px 16px; height:clamp(280px, min(40vw, 44vh), 540px);
+              border:1px solid var(--line); border-radius:12px; overflow:hidden;
+              background:linear-gradient(var(--room), var(--bg)); }
+  body.has3d:not(.flat) #office3d { display:block; }
+  body.has3d:not(.flat) #office { display:none; }
+  @media (max-width:640px) { #office3d { height:600px; } }
+  #office3d canvas { display:block; cursor:grab; }
+  #office3d .labels { position:absolute; top:0; left:0; pointer-events:none; }
+  .label3d { font-size:12px; padding:2px 8px; border-radius:10px; white-space:nowrap;
+             background:color-mix(in srgb, var(--room) 88%, transparent); border:1px solid var(--line); }
+  .label3d .n { color:var(--muted); font-variant-numeric:tabular-nums; }
+  .label3d.active { border-color:var(--accent); color:var(--accent); font-weight:600; }
+  .bubble3d { background:var(--fg); color:var(--bg); font-size:12px; padding:4px 8px; border-radius:8px;
+              white-space:nowrap; max-width:240px; overflow:hidden; text-overflow:ellipsis; }
+  .bubble3d:empty { display:none; }
+
+  h2 { font-size:14px; margin:0; color:var(--muted); font-weight:600; }
+  .sectionhead { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:8px 16px; }
+  .sectionhead h2 { flex:1; }
+
+  /* ---------- chat ---------- */
+  #chat { margin:0 16px 16px; border:1px solid var(--line); border-radius:12px; background:var(--room); }
+  #msgs { max-height:min(420px, 28vh); overflow-y:auto; padding:8px 12px; }
+  #msgs:empty { display:none; }
+  .msg { margin:10px 0; max-width:72ch; word-break:break-word; }
+  .msg .who { display:block; font-size:12px; font-weight:600; color:var(--muted); }
+  .msg.claude .who { color:var(--accent); }
+  .msg.you .body, .msg.error .body, .msg.note .body { white-space:pre-wrap; }
+  .msg.error { color:var(--bad); } .msg.note { color:var(--muted); font-style:italic; }
+  .md p { margin:0 0 .6em; }
+  .md > :last-child { margin-bottom:0; }
+  .md ul, .md ol { margin:0 0 .6em; padding-left:1.4em; }
+  .md li { margin:.15em 0; }
+  .md .h { font-weight:700; }
+  .md code { font-family:ui-monospace, monospace; font-size:.9em; padding:.1em .35em; border-radius:4px;
+             background:color-mix(in srgb, var(--fg) 8%, transparent); }
+  .md pre { background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:8px 10px;
+            overflow-x:auto; margin:0 0 .6em; }
+  .md pre code { background:none; padding:0; }
+  .md blockquote { margin:0 0 .6em; padding-left:10px; border-left:3px solid var(--line); color:var(--muted); }
+  .md table { display:block; overflow-x:auto; border-collapse:collapse; margin:0 0 .6em; font-size:13px; }
+  .md th, .md td { border:1px solid var(--line); padding:3px 8px; text-align:left; }
+  .md a { color:var(--info); }
+  #working { padding:8px 12px; color:var(--run); font-size:13px; border-top:1px solid var(--line);
+             white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #ask { position:relative; display:flex; flex-wrap:wrap; gap:8px; padding:10px 12px 6px; align-items:flex-end; }
+  #cmdmenu { position:absolute; left:12px; right:12px; bottom:calc(100% - 4px); z-index:4; max-height:300px;
+             overflow-y:auto; margin:0; padding:4px; list-style:none; background:var(--room);
+             border:1px solid var(--line); border-radius:10px; box-shadow:0 8px 24px rgba(0,0,0,.25); }
+  #cmdmenu li { display:grid; grid-template-columns:minmax(120px, max-content) minmax(0, 1fr); gap:12px;
+                padding:6px 10px; border-radius:6px; cursor:pointer; align-items:baseline; }
+  #cmdmenu li[aria-selected="true"] { background:color-mix(in srgb, var(--accent) 18%, transparent); }
+  #cmdmenu .cmd { font-weight:600; font-family:ui-monospace, monospace; font-size:13px; white-space:nowrap; }
+  #cmdmenu .desc { color:var(--muted); font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #cmdmenu .empty { display:block; color:var(--muted); cursor:default; }
+  #msgs:not(:empty) ~ #ask { border-top:1px solid var(--line); }
+  #prompt { flex:1 1 240px; min-height:34px; resize:vertical; padding:6px 9px; font-size:14px; border-radius:8px; }
+  #cwdbar { display:flex; flex-wrap:wrap; gap:6px 10px; align-items:center; padding:0 12px 10px;
+            color:var(--muted); font-size:12px; }
+  #cwd { word-break:break-all; }
+  #cwdform { display:flex; flex-wrap:wrap; gap:8px; flex-basis:100%; align-items:center; padding-top:4px; }
+  #cwdform label { display:flex; gap:6px; align-items:center; flex:1 1 300px; min-width:0; color:var(--fg); }
+  #cwdinput, #sessionpick { flex:1; min-width:0; }
+
+  /* ---------- wide screens: office and chat side by side, both fitting the window,
+     so you can watch Claude work while you talk to it ---------- */
+  @media (min-width:1100px) {
+    #stage { display:grid; grid-template-columns:minmax(0, 1fr) clamp(380px, 32vw, 560px);
+             height:calc(100vh - 46px); min-height:560px; }
+    #officecol, #chatcol { display:flex; flex-direction:column; min-height:0; }
+    #officebar, #chatcol .sectionhead { min-height:28px; margin-top:12px; }
+    #chatcol .sectionhead { margin-left:0; margin-bottom:0; }
+    #office3d { flex:1; height:auto; min-height:0; }
+    #office { flex:1; min-height:0; overflow-y:auto; align-content:start; }
+    #chat { flex:1; min-height:0; display:flex; flex-direction:column; margin:12px 16px 16px 0; }
+    #msgs, #msgs:empty { display:block; flex:1; max-height:none; }
+    #ask { border-top:1px solid var(--line); }
+    #msgs:empty::before { content:'Your conversation shows here. The office on the left follows what Claude does.';
+                          display:block; padding:16px 0; color:var(--muted); font-size:13px; }
+  }
+
+  /* ---------- activity log: one group per request ---------- */
+  #search { width:min(220px, 100%); }
+  #feed { margin:0 0 24px; }
+  .group { border-top:1px solid var(--line); }
+  .group:last-child { border-bottom:1px solid var(--line); }
+  .group > summary { display:grid; grid-template-columns:14px 64px minmax(0, 1fr) auto; gap:8px;
+                     padding:9px 16px; cursor:pointer; align-items:baseline; list-style:none; }
+  .group > summary::-webkit-details-marker { display:none; }
+  .group > summary::before { content:'▸'; color:var(--muted); transition:transform .15s; }
+  .group[open] > summary::before { transform:rotate(90deg); }
+  .ask { font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .ask.quiet { color:var(--muted); font-weight:500; }
+  .meta { display:flex; gap:8px; align-items:baseline; font-size:12px; white-space:nowrap; }
+  .state { color:var(--muted); }
+  .state.working { color:var(--run); }
+  .state .f { color:var(--bad); }
+  .sess { padding:0 6px; border-radius:8px; color:var(--fg);
+          background:hsl(var(--h, 0) 50% 50% / .16); border:1px solid hsl(var(--h, 0) 50% 50% / .35); }
+  .acts { list-style:none; margin:0 0 6px; padding:0; }
+  .act { display:grid; grid-template-columns:14px 64px 64px minmax(0, 1fr) auto; gap:8px; padding:5px 16px;
+         align-items:baseline; cursor:pointer; }
+  .act::before { content:''; }
+  .act:hover { background:color-mix(in srgb, var(--fg) 4%, transparent); }
+  .time { color:var(--muted); font-variant-numeric:tabular-nums; font-size:12px; }
+  .badge { font-size:12px; font-weight:600; }
+  .running { color:var(--run); } .done { color:var(--ok); } .failed { color:var(--bad); }
+  .stopped, .info { color:var(--muted); }
+  .what { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .tool { font-weight:600; margin-right:6px; }
+  .detail { color:var(--muted); font-family:ui-monospace, monospace; font-size:12.5px; }
+  .dur { color:var(--muted); font-size:12px; font-variant-numeric:tabular-nums; }
+  .act[aria-expanded="true"] .what { white-space:normal; }
+  .more { grid-column:3 / -1; cursor:auto; }
+  .more pre { margin:4px 0; padding:8px 10px; background:var(--room); border:1px solid var(--line); border-radius:8px;
+              font-size:12px; white-space:pre-wrap; word-break:break-word; max-height:320px; overflow:auto; }
+  .more pre.err { color:var(--bad); }
+  .more .where { color:var(--muted); font-size:12px; }
+  #empty, #nomatch { padding:24px 16px; color:var(--muted); text-align:center; }
+  @media (max-width:560px) {
+    .group > summary { grid-template-columns:14px minmax(0, 1fr) auto; }
+    .act { grid-template-columns:14px 60px minmax(0, 1fr) auto; }
+    .group .time, .sess { display:none; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <span class="dot" id="live" title="Not connected to the viewer"></span>
+  <h1>Claude's office</h1>
+  <p id="now" class="idle" role="status">Waiting for activity</p>
+  <button id="clear">Clear log</button>
+</header>
+
+<div id="stage">
+<div id="officecol">
+<div id="officebar">
+  <button id="view" hidden>2D view</button>
+  <button id="resetview" hidden>Reset view</button>
+  <span id="legend">Numbers count the actions in each room since the log was last cleared.</span>
+</div>
+<div id="office3d" role="img" aria-label="3D office"></div>
+<div id="office">
+  <div id="claude"><div id="bubble"></div><div class="body">✻</div></div>
+</div>
+</div>
+
+<div id="chatcol">
+<div class="sectionhead"><h2>Talk to Claude</h2></div>
+<div id="chat">
+  <div id="msgs" aria-live="polite"></div>
+  <div id="working" hidden></div>
+  <form id="ask">
+    <ul id="cmdmenu" role="listbox" aria-label="Skills and commands" hidden></ul>
+    <textarea id="prompt" rows="1" aria-label="Message to Claude" aria-controls="cmdmenu"
+              aria-expanded="false" aria-autocomplete="list"
+              placeholder="Ask Claude to do something (Enter to send, Shift+Enter for a new line)"></textarea>
+    <select id="mode" aria-label="What Claude may do without asking">
+      <option value="default">Ask first: skip anything that needs approval</option>
+      <option value="acceptEdits">Allow file edits</option>
+      <option value="auto">Auto mode</option>
+      <option value="plan">Plan only, change nothing</option>
+    </select>
+    <button class="primary" id="send">Send</button>
+    <button type="button" id="stop" hidden>Stop</button>
+    <button type="button" id="newchat" disabled>New chat</button>
+  </form>
+  <div id="cwdbar">
+    <span id="cwd"></span>
+    <button type="button" class="link" id="cwdedit">Switch folder or chat</button>
+    <button type="button" class="link" id="copyresume" hidden
+            title="Copies a command that opens this chat in Claude Code in your terminal">Copy resume command</button>
+    <form id="cwdform" hidden>
+      <label>Folder
+        <input id="cwdinput" list="projects" spellcheck="false" autocomplete="off"
+               placeholder="Pick a folder you've used Claude in, or type a path">
+      </label>
+      <datalist id="projects"></datalist>
+      <label>Chat
+        <select id="sessionpick"><option value="">Start a new chat</option></select>
+      </label>
+      <button id="cwdopen">Open</button>
+      <button type="button" id="cwdcancel">Cancel</button>
+    </form>
+  </div>
+</div>
+</div>
+</div>
+
+<div class="sectionhead">
+  <h2>Activity log</h2>
+  <input id="search" type="search" placeholder="Search the log" aria-label="Search the log">
+  <select id="filter" aria-label="Show">
+    <option value="all">All actions</option>
+    <option value="failed">Failed only</option>
+    <option value="running">Still running</option>
+  </select>
+</div>
+<div id="empty">No activity yet. Ask Claude something above, or start a task in Claude Code.</div>
+<div id="nomatch" hidden>Nothing in the log matches this search or filter.</div>
+<div id="feed"></div>
+
+<script>
+  const $ = id => document.getElementById(id);
+
+  // ---------- departments: which tools go to which room ----------
+  const ROOMS = [
+    { id:'desk',     icon:'🛎️', name:'Front desk',     what:'Reading your request' },
+    { id:'search',   icon:'🔍', name:'Search room',    what:'Finding files & text',
+      tools:['Grep','Glob','LS','ToolSearch','WebSearch'] },
+    { id:'library',  icon:'📚', name:'Library',        what:'Reading files',
+      tools:['Read','NotebookRead'] },
+    { id:'coding',   icon:'💻', name:'Coding PC',      what:'Writing & editing code',
+      tools:['Edit','MultiEdit','Write','NotebookEdit'] },
+    { id:'terminal', icon:'🖥️', name:'Server room',    what:'Running commands',
+      tools:['Bash','BashOutput','KillShell','KillBash','PowerShell','Monitor'] },
+    { id:'web',      icon:'🌐', name:'Internet café',  what:'Reading web pages',
+      tools:['WebFetch'] },
+    { id:'meeting',  icon:'🗂️', name:'Planning room',  what:'Plans, to-dos, helpers',
+      tools:['TodoWrite','TaskCreate','TaskUpdate','TaskList','TaskGet','Task','Agent',
+             'EnterPlanMode','ExitPlanMode','Skill','SendMessage'] },
+    { id:'phone',    icon:'📞', name:'Phone booth',    what:'Asking you / connectors',
+      tools:['AskUserQuestion'], prefix:'mcp__' },
+    { id:'workshop', icon:'🧰', name:'Workshop',       what:'Other tools' },
+    { id:'lounge',   icon:'☕', name:'Lounge',         what:'Done, waiting for you' },
+  ];
+
+  function roomFor(e) {
+    if (e.status === 'prompt')   return 'desk';
+    if (e.status === 'finished') return 'lounge';
+    const t = e.tool || '';
+    for (const r of ROOMS) {
+      if (r.tools && r.tools.includes(t)) return r.id;
+      if (r.prefix && t.startsWith(r.prefix)) return r.id;
+    }
+    return 'workshop';
+  }
+  const roomOf = e => ROOMS.find(r => r.id === roomFor(e));
+
+  // ---------- build rooms ----------
+  const office = $('office'), claude = $('claude'), bubble = $('bubble');
+  const roomEl = {}, counts = {};
+  for (const r of ROOMS) {
+    const d = document.createElement('div');
+    d.className = 'room';
+    d.innerHTML = `<div class="icon">${r.icon}</div><div class="name">${r.name}</div>
+                   <div class="what">${r.what}</div><div class="count"></div>`;
+    office.appendChild(d);
+    roomEl[r.id] = d; counts[r.id] = 0;
+  }
+
+  // ---------- moving Claude ----------
+  let current = 'lounge';
+  function place(id, animate, hurry) {
+    const room = roomEl[id], o = office.getBoundingClientRect(), b = room.getBoundingClientRect();
+    const x = b.left - o.left + b.width - 56, y = b.top - o.top + b.height - 56;
+    if (!animate) { claude.style.transition = 'none'; }
+    claude.style.transform = `translate(${x}px, ${y}px)`;
+    if (!animate) { claude.offsetHeight; claude.style.transition = ''; }
+    for (const k in roomEl) roomEl[k].classList.toggle('active', k === id);
+    if (animate && id !== current) {
+      claude.className = 'walking';
+      setTimeout(() => { claude.className = id === 'lounge' ? '' : 'working'; }, 700);
+    } else {
+      claude.className = id === 'lounge' ? '' : 'working';
+    }
+    current = id;
+    return window.view3d ? view3d.place(id, animate, hurry) : 0;   // how long the 3D walk takes (ms)
+  }
+  function setBubble(text) {
+    bubble.textContent = text;
+    if (window.view3d) view3d.say(text);
+  }
+  function setCount(id) {
+    roomEl[id].querySelector('.count').textContent = counts[id] || '';
+    if (window.view3d) view3d.count(id, counts[id]);
+  }
+  // read by the 3D view (module script below) when it loads
+  window.officeState = () => ({ rooms:ROOMS, current, counts, bubble:bubble.textContent });
+  window.officeRefresh = () => place(current, false);
+  addEventListener('resize', () => place(current, false));
+
+  // queue so quick actions are still visible: each stop is shown for at least 0.9s, and the next
+  // one waits until Claude has walked there. A long backlog makes Claude hurry and skip ahead.
+  const queue = [];
+  let nextStepAt = 0;
+  setInterval(() => {
+    if (!queue.length || performance.now() < nextStepAt) return;
+    if (queue.length > 8) queue.splice(0, queue.length - 4);
+    const step = queue.shift();
+    const walkMs = place(step.room, true, queue.length > 2);
+    setBubble(step.text);
+    nextStepAt = performance.now() + Math.max(900, walkMs + 300);
+  }, 100);
+
+  function bubbleText(e) {
+    if (e.status === 'prompt')   return 'New request!';
+    if (e.status === 'finished') return '';
+    if (e.status === 'failed')   return '⚠️ ' + e.tool + ' failed';
+    return (e.detail || e.tool || '').slice(0, 60);
+  }
+
+  // ---------- status line ----------
+  let nowText = '';
+  function setNow(e) {
+    const room = roomOf(e);
+    nowText = e.status === 'finished' ? 'Idle in the lounge, waiting for you'
+      : e.status === 'prompt' ? 'Reading your request at the front desk'
+      : `Working in the ${room.name.toLowerCase()}` + (e.detail ? ': ' + e.detail : '');
+    $('now').textContent = nowText;
+    $('now').className = e.status === 'finished' ? 'idle' : '';
+    updateWorking();
+  }
+
+  // ---------- activity log: one group per request, actions in order inside it ----------
+  let next = 0, firstLoad = true;
+  const feed = $('feed');
+  const rows = {}, openGroup = {}, groups = [];
+  const label = { running:'Running', done:'Done', failed:'Failed', stopped:'Stopped', info:'Info' };
+  const fmt = ts => new Date(ts * 1000).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit', second:'2-digit'});
+  const dur = s => s < 60 ? s.toFixed(s < 10 ? 1 : 0) + 's'
+                          : Math.floor(s / 60) + 'm ' + String(Math.round(s % 60)).padStart(2, '0') + 's';
+  const hue = s => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
+
+  function newGroup(e, prompt) {
+    const g = { session:e.session, start:e.ts, end:0, state:'working', actions:0, failed:0,
+                running:new Set(), prompt:prompt || '' };
+    const el = g.el = document.createElement('details');
+    el.className = 'group';
+    el.open = true;
+    el.innerHTML = '<summary><span class="time"></span><span class="ask"></span>' +
+                   '<span class="meta"><span class="state"></span><span class="sess"></span></span></summary><ol class="acts"></ol>';
+    el.querySelector('.time').textContent = fmt(e.ts);
+    const ask = el.querySelector('.ask');
+    ask.textContent = prompt || 'Earlier activity';
+    ask.title = prompt || 'Actions from before the first request in this log';
+    ask.classList.toggle('quiet', !prompt);
+    const s = el.querySelector('.sess');
+    s.textContent = e.source === 'page' ? 'chat box' : 'terminal ' + (e.session || '').slice(0, 4);
+    s.title = 'Claude session ' + (e.session || 'unknown');
+    s.style.setProperty('--h', hue(e.session || ''));
+    g.list = el.querySelector('.acts');
+    feed.prepend(el);
+    groups.push(g);
+    openGroup[e.session] = g;
+    return g;
+  }
+
+  function updateGroup(g) {
+    const st = g.el.querySelector('.state');
+    const n = g.actions + (g.actions === 1 ? ' action' : ' actions');
+    const head = g.state === 'working' ? 'Working' : g.state === 'stopped' ? 'Stopped'
+               : 'Done' + (g.end > g.start ? ' in ' + dur(g.end - g.start) : '');
+    st.className = 'state ' + g.state;
+    st.textContent = head + ', ' + n;
+    if (g.failed) {
+      const f = document.createElement('span');
+      f.className = 'f';
+      f.textContent = ', ' + g.failed + ' failed';
+      st.appendChild(f);
+    }
+  }
+
+  // Claude finished (or moved on to a new request): anything still "Running" never reported back
+  function settle(g, state, ts) {
+    for (const id of g.running) if (rows[id]) setRowStatus(rows[id], 'stopped');
+    g.running.clear();
+    if (g.state === 'working') { g.state = state; g.end = ts; }
+    updateGroup(g);
+  }
+
+  function newRow(e, g) {
+    const li = document.createElement('li');
+    li.className = 'act';
+    li.tabIndex = 0;
+    li.setAttribute('role', 'button');
+    li.setAttribute('aria-expanded', 'false');
+    li.innerHTML = '<span class="time"></span><span class="badge"></span>' +
+                   '<span class="what"><span class="tool"></span><span class="detail"></span></span><span class="dur"></span>' +
+                   '<div class="more" hidden></div>';
+    li.querySelector('.time').textContent = fmt(e.ts);
+    li.querySelector('.tool').textContent = e.tool || '';
+    li.querySelector('.detail').textContent = e.detail || '';
+    const r = li._row = { li, e, g, start:e.ts, room:roomOf(e).name };
+    g.list.appendChild(li);
+    g.actions++;
+    if (e.id) rows[e.id] = r;
+    return r;
+  }
+
+  function setRowStatus(r, status, e) {
+    const b = r.li.querySelector('.badge');
+    b.textContent = label[status] || status;
+    b.className = 'badge ' + status;
+    r.status = status;
+    if (!e) return;
+    if (e.full) r.full = e.full;
+    if (e.error) r.error = e.error;
+    if (status !== 'running' && e.ts > r.start) r.li.querySelector('.dur').textContent = dur(e.ts - r.start);
+  }
+
+  function toggleRow(li) {
+    const r = li._row, more = li.querySelector('.more'), opening = more.hidden;
+    if (opening) {
+      more.textContent = '';
+      const pre = document.createElement('pre');
+      pre.textContent = r.full || r.e.detail || '(no details)';
+      more.appendChild(pre);
+      if (r.error) {
+        const err = document.createElement('pre');
+        err.className = 'err';
+        err.textContent = r.error;
+        more.appendChild(err);
+      }
+      const where = document.createElement('div');
+      where.className = 'where';
+      where.textContent = `${r.room}, session ${r.e.session || 'unknown'}`;
+      more.appendChild(where);
+    }
+    more.hidden = !opening;
+    li.setAttribute('aria-expanded', String(opening));
+  }
+  feed.addEventListener('click', ev => {
+    const li = ev.target.closest('.act');
+    if (li && !ev.target.closest('.more')) toggleRow(li);
+  });
+  feed.addEventListener('keydown', ev => {
+    if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.classList.contains('act')) {
+      ev.preventDefault();
+      toggleRow(ev.target);
+    }
+  });
+
+  function render(e) {
+    const rid = roomFor(e);
+    let g = openGroup[e.session];
+    if (e.status === 'prompt') {
+      if (g) settle(g, 'stopped', e.ts);
+      g = newGroup(e, e.detail);
+      counts.desk++; setCount('desk');
+      updateGroup(g);
+    } else if (e.status === 'finished') {
+      if (g) settle(g, e.stopped ? 'stopped' : 'done', e.ts);
+    } else {
+      g = g || newGroup(e, null);
+      let r = e.id && rows[e.id];
+      if (!r) { r = newRow(e, g); counts[rid]++; setCount(rid); }
+      setRowStatus(r, e.status, e);
+      if (e.status === 'running') { g.running.add(e.id); g.state = 'working'; }
+      else { g.running.delete(e.id); if (e.status === 'failed') g.failed++; }
+      updateGroup(g);
+    }
+    if (g) g.last = e.ts;
+    $('empty').hidden = true;
+    setNow(e);
+
+    // move on start of an action, a prompt, a failure, or finishing
+    if (e.status !== 'done') {
+      if (firstLoad) { current = rid; setBubble(bubbleText(e)); }
+      else queue.push({ room: rid, text: bubbleText(e) });
+    }
+  }
+
+  // ---------- search & filter ----------
+  function applyFilter() {
+    const q = $('search').value.trim().toLowerCase(), f = $('filter').value, active = q || f !== 'all';
+    let shown = 0;
+    for (const g of groups) {
+      const promptHit = !q || g.prompt.toLowerCase().includes(q);
+      let any = false;
+      for (const li of g.list.children) {
+        const r = li._row;
+        const text = ((r.e.tool || '') + ' ' + (r.full || r.e.detail || '') + ' ' + (r.error || '')).toLowerCase();
+        const hit = (f === 'all' || r.status === f) && (promptHit || text.includes(q));
+        li.hidden = active && !hit;
+        any = any || hit;
+      }
+      const show = !active || any || (f === 'all' && promptHit);
+      g.el.hidden = !show;
+      if (active && show) g.el.open = true;
+      shown += show;
+    }
+    $('nomatch').hidden = !(active && groups.length && !shown);
+  }
+  $('search').addEventListener('input', applyFilter);
+  $('filter').addEventListener('change', applyFilter);
+
+  async function poll() {
+    try {
+      const r = await fetch('/events?since=' + next);
+      const d = await r.json();
+      if (d.next < next) { reset(); return; }          // log was cleared
+      d.events.forEach(render);
+      next = d.next;
+      if (firstLoad) {
+        place(current, false);
+        groups.slice(0, -3).forEach(g => { g.el.open = false; });   // keep the newest 3 requests open
+        // requests silent for 15+ minutes were cut off (Ctrl+C, closed window) and will never finish
+        const stale = Date.now() / 1000 - 900;
+        groups.forEach(g => { if (g.state === 'working' && g.last < stale) settle(g, 'stopped', g.last); });
+        firstLoad = false;
+      }
+      if (d.events.length) applyFilter();
+      $('live').className = 'dot live';
+      $('live').title = 'Connected to the viewer';
+    } catch (err) {
+      $('live').className = 'dot';
+      $('live').title = 'Not connected to the viewer';
+      $('now').textContent = 'Viewer offline. Start viewer.py again to reconnect.';
+      $('now').className = 'idle';
+    }
+  }
+
+  function reset() {
+    feed.innerHTML = ''; next = 0; queue.length = 0; groups.length = 0;
+    for (const k in rows) delete rows[k];
+    for (const k in openGroup) delete openGroup[k];
+    for (const k in counts) { counts[k] = 0; setCount(k); }
+    $('empty').hidden = false;
+    $('nomatch').hidden = true;
+    setBubble(''); place('lounge', true);
+  }
+
+  // Clear asks for a second click, since it deletes the whole log
+  const clearBtn = $('clear');
+  let armed = 0;
+  function disarm() {
+    clearTimeout(armed); armed = 0;
+    clearBtn.textContent = 'Clear log';
+    clearBtn.classList.remove('danger');
+  }
+  clearBtn.onclick = async () => {
+    if (!armed) {
+      clearBtn.textContent = 'Click again to delete the whole log';
+      clearBtn.classList.add('danger');
+      armed = setTimeout(disarm, 4000);
+      return;
+    }
+    disarm();
+    await fetch('/clear', { method:'POST', headers:{ 'Content-Type':'application/json' }, body:'{}' });
+    reset();
+  };
+
+  // ---------- chat: prompts run as a background `claude -p` ----------
+  const msgs = $('msgs'), promptEl = $('prompt'), askForm = $('ask');
+  const who = { you:'You', claude:'Claude', error:'Error' };
+  let chatNext = 0, chatBusy = false, lastCwd = '', lastSession = '';
+
+  // Small Markdown renderer for Claude's replies. Text is escaped first, so replies can't inject HTML.
+  const esc = s => s.replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
+  function inline(s) {
+    const code = [];
+    s = esc(s).replace(/`([^`]+)`/g, (_, c) => '\u0000' + (code.push(c) - 1) + '\u0000');
+    s = s.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+         .replace(/(^|[\s(])\*([^*\s][^*]*?)\*(?=[\s).,;:!?]|$)/g, '$1<em>$2</em>')
+         .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+    return s.replace(/\u0000(\d+)\u0000/g, (_, i) => '<code>' + code[i] + '</code>');
+  }
+  function md(text) {
+    const lines = text.replace(/\r/g, '').split('\n'), out = [];
+    const isList = l => /^\s*([-*+]|\d+[.)])\s+/.test(l);
+    const isBlock = l => /^(```|#{1,6}\s|>|\|)/.test(l) || isList(l);
+    for (let i = 0; i < lines.length;) {
+      const l = lines[i];
+      if (/^```/.test(l)) {
+        const buf = [];
+        for (i++; i < lines.length && !/^```/.test(lines[i]); i++) buf.push(lines[i]);
+        i++;
+        out.push('<pre><code>' + esc(buf.join('\n')) + '</code></pre>');
+      } else if (/^#{1,6}\s/.test(l)) {
+        out.push('<p class="h">' + inline(l.replace(/^#+\s*/, '')) + '</p>'); i++;
+      } else if (/^>/.test(l)) {
+        const buf = [];
+        for (; i < lines.length && /^>/.test(lines[i]); i++) buf.push(inline(lines[i].replace(/^>\s?/, '')));
+        out.push('<blockquote>' + buf.join('<br>') + '</blockquote>');
+      } else if (/^\|/.test(l)) {
+        const buf = [];
+        for (; i < lines.length && /^\|/.test(lines[i]); i++) buf.push(lines[i]);
+        const cells = r => r.replace(/^\||\|$/g, '').split('|').map(c => inline(c.trim()));
+        const body = buf.filter((r, k) => !(k === 1 && /^[|\s:-]+$/.test(r)));
+        out.push('<table>' + body.map((r, k) => '<tr>' + cells(r).map(c => k ? `<td>${c}</td>` : `<th>${c}</th>`).join('') + '</tr>').join('') + '</table>');
+      } else if (isList(l)) {
+        const ordered = /^\s*\d/.test(l), buf = [];
+        for (; i < lines.length && (isList(lines[i]) || (/^\s{2,}\S/.test(lines[i]) && buf.length)); i++) {
+          if (isList(lines[i])) buf.push(inline(lines[i].replace(/^\s*([-*+]|\d+[.)])\s+/, '')));
+          else buf[buf.length - 1] += ' ' + inline(lines[i].trim());
+        }
+        const tag = ordered ? 'ol' : 'ul';
+        out.push(`<${tag}>` + buf.map(x => `<li>${x}</li>`).join('') + `</${tag}>`);
+      } else if (!l.trim()) {
+        i++;
+      } else {
+        const buf = [];
+        for (; i < lines.length && lines[i].trim() && !isBlock(lines[i]); i++) buf.push(inline(lines[i]));
+        out.push('<p>' + buf.join('<br>') + '</p>');
+      }
+    }
+    return out.join('');
+  }
+
+  function addMsg(m) {
+    const d = document.createElement('div');
+    d.className = 'msg ' + m.role;
+    if (who[m.role]) {
+      const w = document.createElement('span');
+      w.className = 'who'; w.textContent = who[m.role] + ', ' + fmt(m.ts);
+      d.appendChild(w);
+    }
+    const body = document.createElement('div');
+    body.className = 'body';
+    if (m.role === 'claude') { body.classList.add('md'); body.innerHTML = md(m.text); }
+    else body.textContent = m.text;
+    d.appendChild(body);
+    const atBottom = msgs.scrollHeight - msgs.scrollTop - msgs.clientHeight < 40;
+    msgs.appendChild(d);
+    if (atBottom) msgs.scrollTop = msgs.scrollHeight;
+  }
+
+  function updateWorking() {
+    $('working').hidden = !chatBusy;
+    $('working').textContent = 'Claude is working. ' + (nowText && $('now').className !== 'idle' ? nowText : 'Starting up…');
+  }
+
+  async function pollChat() {
+    try {
+      const d = await (await fetch('/chat?since=' + chatNext)).json();
+      if (d.next < chatNext) { msgs.innerHTML = ''; chatNext = 0; return pollChat(); }  // new chat started
+      d.messages.forEach(addMsg);
+      chatNext = d.next;
+      chatBusy = d.busy;
+      lastCwd = d.cwd;
+      lastSession = d.session || '';
+      $('copyresume').hidden = !lastSession;
+      $('send').disabled = d.busy;
+      $('stop').hidden = !d.busy;
+      $('newchat').disabled = d.busy || !d.resumed;
+      $('cwdedit').disabled = d.busy;
+      $('cwd').textContent = 'Claude works in ' + d.cwd + (d.resumed ? '. Follow-ups continue this chat.' : '');
+      updateWorking();
+    } catch (err) { /* poll() already shows that the viewer is offline */ }
+  }
+
+  async function post(path, body) {
+    try {
+      const r = await fetch(path, { method:'POST', headers:{ 'Content-Type':'application/json' },
+                                    body:JSON.stringify(body || {}) });
+      const d = await r.json().catch(() => ({
+        error:'The running viewer.py is an older version. Stop it (Ctrl+C) and start it again.' }));
+      if (d.error) addMsg({ role:'error', text:d.error, ts:Date.now() / 1000 });
+      return !d.error;
+    } catch (err) {
+      addMsg({ role:'error', text:'The viewer is offline. Start viewer.py again.', ts:Date.now() / 1000 });
+      return false;
+    } finally { pollChat(); }
+  }
+
+  askForm.onsubmit = async ev => {
+    ev.preventDefault();
+    const text = promptEl.value.trim();
+    if (!text) return;
+    if (await post('/ask', { prompt:text, mode:$('mode').value })) promptEl.value = '';
+  };
+  // ---------- "/" menu: pick a skill or command while typing ----------
+  const menu = $('cmdmenu');
+  let skills = null, skillsCwd = '', matches = [], active = 0, skillsTimer = 0;
+
+  async function loadSkills() {
+    try {
+      const d = await (await fetch('/skills')).json();
+      skillsCwd = d.cwd;
+      skills = d.ready ? d.skills : null;
+      if (!d.ready) { clearTimeout(skillsTimer); skillsTimer = setTimeout(() => { loadSkills().then(updateMenu); }, 1500); }
+    } catch (err) { skills = null; }
+  }
+
+  function menuQuery() {
+    const m = /^\/(\S*)$/.exec(promptEl.value);   // only while typing the command itself
+    return m ? m[1].toLowerCase() : null;
+  }
+
+  function closeMenu() {
+    menu.hidden = true;
+    promptEl.setAttribute('aria-expanded', 'false');
+    promptEl.removeAttribute('aria-activedescendant');
+  }
+
+  function renderMenu(note) {
+    menu.replaceChildren();
+    if (note) {
+      const li = document.createElement('li');
+      li.className = 'empty';
+      li.textContent = note;
+      menu.appendChild(li);
+    }
+    matches.forEach((s, i) => {
+      const li = document.createElement('li');
+      li.id = 'cmd-' + i;
+      li.setAttribute('role', 'option');
+      li.setAttribute('aria-selected', String(i === active));
+      li.innerHTML = '<span class="cmd"></span><span class="desc"></span>';
+      li.querySelector('.cmd').textContent = '/' + s.name;
+      li.querySelector('.desc').textContent = s.description;
+      li.title = s.description;
+      li.addEventListener('mousedown', ev => { ev.preventDefault(); pickCommand(i); });
+      menu.appendChild(li);
+    });
+    menu.hidden = false;
+    promptEl.setAttribute('aria-expanded', 'true');
+    if (matches.length) {
+      promptEl.setAttribute('aria-activedescendant', 'cmd-' + active);
+      $('cmd-' + active).scrollIntoView({ block:'nearest' });
+    }
+  }
+
+  function updateMenu() {
+    const q = menuQuery();
+    if (q === null) return closeMenu();
+    const moved = lastCwd && skillsCwd !== lastCwd;   // switched folders since the list was loaded
+    if (!skills || moved) {
+      matches = [];
+      renderMenu('Loading your skills…');
+      if (!skillsTimer || moved) loadSkills().then(() => { if (skills && skillsCwd === (lastCwd || skillsCwd)) updateMenu(); });
+      return;
+    }
+    // names that start with the query first, then names or descriptions that contain it
+    const score = s => s.name.toLowerCase().startsWith(q) ? 0 : s.name.toLowerCase().includes(q) ? 1
+                     : s.description.toLowerCase().includes(q) ? 2 : 3;
+    // ties keep Claude's own order, which lists your own skills before the bundled ones
+    matches = skills.filter(s => score(s) < 3).sort((a, b) => score(a) - score(b) || skills.indexOf(a) - skills.indexOf(b));
+    active = Math.min(active, Math.max(0, matches.length - 1));
+    renderMenu(matches.length ? '' : `No skill or command matches /${q}`);
+  }
+
+  function pickCommand(i) {
+    const s = matches[i];
+    if (!s) return;
+    promptEl.value = '/' + s.name + ' ';
+    closeMenu();
+    promptEl.focus();
+  }
+
+  promptEl.addEventListener('input', () => { active = 0; updateMenu(); });
+  promptEl.addEventListener('blur', () => setTimeout(closeMenu, 100));
+
+  promptEl.addEventListener('keydown', ev => {
+    if (!menu.hidden && !ev.isComposing) {
+      if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+        ev.preventDefault();
+        if (matches.length) {
+          active = (active + (ev.key === 'ArrowDown' ? 1 : -1) + matches.length) % matches.length;
+          renderMenu();
+        }
+        return;
+      }
+      if ((ev.key === 'Enter' || ev.key === 'Tab') && matches.length) { ev.preventDefault(); pickCommand(active); return; }
+      if (ev.key === 'Escape') { ev.preventDefault(); closeMenu(); return; }
+    }
+    if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); askForm.requestSubmit(); }
+  });
+  $('stop').onclick = () => post('/stop');
+  $('newchat').onclick = () => post('/new');
+
+  // copy a command that continues this chat in the terminal (`;` works in PowerShell and bash)
+  $('copyresume').onclick = async () => {
+    const btn = $('copyresume'), cmd = `cd "${lastCwd}"; claude --resume ${lastSession}`;
+    try {
+      await navigator.clipboard.writeText(cmd);
+      btn.textContent = 'Copied. Paste it in a terminal';
+      setTimeout(() => { btn.textContent = 'Copy resume command'; }, 2500);
+    } catch (err) {
+      addMsg({ role:'note', text:'Copy failed. Run this in a terminal to continue the chat:\n' + cmd, ts:Date.now() / 1000 });
+    }
+  };
+
+  // switch the folder Claude works in, and optionally continue one of that folder's saved chats
+  const ago = t => {
+    const s = Date.now() / 1000 - t;
+    return s < 60 ? 'just now' : s < 3600 ? Math.round(s / 60) + ' min ago' : s < 86400 ? Math.round(s / 3600) + ' h ago'
+         : s < 7 * 86400 ? Math.round(s / 86400) + ' days ago' : new Date(t * 1000).toLocaleDateString();
+  };
+  let sessionsFor = null, sessionsTimer = 0;
+  async function loadSessions() {
+    const cwd = $('cwdinput').value.trim(), pick = $('sessionpick');
+    if (cwd === sessionsFor) return;
+    sessionsFor = cwd;
+    pick.length = 1;   // keep "Start a new chat"
+    if (!cwd) return;
+    try {
+      const d = await (await fetch('/sessions?cwd=' + encodeURIComponent(cwd))).json();
+      if (cwd !== sessionsFor) return;   // the folder changed while loading
+      for (const s of d.sessions) {
+        const label = s.title + ' (' + ago(s.mtime) + (s.id === lastSession ? ', this chat' : '') + ')';
+        pick.add(new Option(label, s.id, false, s.id === lastSession));
+      }
+      if (!d.sessions.length) pick.options[0].text = 'Start a new chat (no saved chats in this folder)';
+      else pick.options[0].text = 'Start a new chat';
+    } catch (err) { /* leave just "Start a new chat" */ }
+  }
+  $('cwdinput').addEventListener('input', () => { clearTimeout(sessionsTimer); sessionsTimer = setTimeout(loadSessions, 300); });
+  $('cwdinput').addEventListener('change', loadSessions);
+  $('sessionpick').addEventListener('change', () => {
+    $('cwdopen').textContent = $('sessionpick').value ? 'Continue this chat' : 'Open';
+  });
+
+  function closeCwd() { $('cwdform').hidden = true; $('cwd').hidden = $('cwdedit').hidden = false; }
+  $('cwdedit').onclick = async () => {
+    $('cwdinput').value = lastCwd;
+    sessionsFor = null;
+    $('cwdopen').textContent = 'Open';
+    $('cwdform').hidden = false;
+    $('cwd').hidden = $('cwdedit').hidden = true;
+    $('cwdinput').focus();
+    loadSessions();
+    try {
+      const d = await (await fetch('/projects')).json();
+      $('projects').replaceChildren(...d.projects.map(p => new Option(ago(p.mtime) + ', ' + p.count + ' chats', p.cwd)));
+    } catch (err) { /* typing a path still works */ }
+  };
+  $('cwdcancel').onclick = closeCwd;
+  $('cwdform').onsubmit = async ev => {
+    ev.preventDefault();
+    const path = $('cwdinput').value, session = $('sessionpick').value;
+    if (session === lastSession && path.trim() === lastCwd) return closeCwd();   // already here
+    if (await post(session ? '/resume' : '/cwd', { path, session })) closeCwd();
+  };
+
+  place('lounge', false);
+  poll(); setInterval(poll, 1000);
+  pollChat(); setInterval(pollChat, 1000);
+</script>
+
+<!-- ---------- 3D office (Three.js). If it can't load, the 2D rooms above stay. ---------- -->
+<script type="importmap">
+  { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+                 "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
+</script>
+<script type="module">
+  import * as THREE from 'three';
+  import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+  import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
+  import { STLLoader } from 'three/addons/loaders/STLLoader.js';
+
+  const state = window.officeState();
+  const host = document.getElementById('office3d');
+  const ROOM = 4, GAP = 1.2, F = 0.15, ACCENT = '#d97757', BODY_Y = 0.52;
+  const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  // ---------- renderer, camera, lights ----------
+  const renderer = new THREE.WebGLRenderer({ antialias:true, alpha:true });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  host.prepend(renderer.domElement);
+  const labels = new CSS2DRenderer();
+  labels.domElement.className = 'labels';
+  host.appendChild(labels.domElement);
+
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(35, 1, 0.1, 300);
+  const controls = new OrbitControls(camera, renderer.domElement);
+  controls.enableDamping = true;
+  controls.enablePan = false;
+  controls.minPolarAngle = 0.25;
+  controls.maxPolarAngle = Math.PI * 0.42;
+
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x9a8f80, 1.8));
+  const sun = new THREE.DirectionalLight(0xffffff, 2.4);
+  sun.position.set(-10, 22, 12);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
+  Object.assign(sun.shadow.camera, { left:-16, right:16, top:16, bottom:-16, near:1, far:70 });
+  scene.add(sun);
+
+  // ---------- tiny modelling helpers (y = bottom for box/cyl, centre for sphere) ----------
+  const mats = {};
+  const mat = (color, extra) => mats[color + JSON.stringify(extra || {})] ||=
+    new THREE.MeshStandardMaterial({ color, roughness:0.8, ...extra });
+  function add(mesh, x, y, z, parent) {
+    mesh.position.set(x, y, z);
+    mesh.castShadow = mesh.receiveShadow = true;
+    parent.add(mesh);
+    return mesh;
+  }
+  const box = (w, h, d, c, x, y, z, g, m) => add(new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m || mat(c)), x, y + h / 2, z, g);
+  const cyl = (r, h, c, x, y, z, g, rb = r) => add(new THREE.Mesh(new THREE.CylinderGeometry(r, rb, h, 24), mat(c)), x, y + h / 2, z, g);
+  const ball = (r, c, x, y, z, g) => add(new THREE.Mesh(new THREE.SphereGeometry(r, 20, 14), mat(c)), x, y, z, g);
+  const glow = (c, i = 0.8) => new THREE.MeshStandardMaterial({ color:'#111', emissive:c, emissiveIntensity:i });
+  const leds = [];
+
+  // ---------- furniture for each room (props sit in the back-left corner) ----------
+  const PROPS = {
+    desk(g) {
+      box(2.4, 0.9, 0.7, '#b5835a', -0.3, F, -0.8, g);
+      box(2.6, 0.08, 0.9, '#7d5236', -0.3, F + 0.9, -0.8, g);
+      cyl(0.16, 0.03, '#c9a227', 0.4, F + 0.98, -0.8, g);
+      ball(0.1, '#e0b93a', 0.4, F + 1.03, -0.8, g);
+      box(0.45, 0.03, 0.3, '#fffdf6', -0.8, F + 0.98, -0.8, g);
+    },
+    search(g) {
+      box(1.8, 0.75, 1, '#9c7b5b', -0.4, F, -1.1, g);
+      for (let i = 0; i < 3; i++) box(0.5, 0.02, 0.65, '#fffdf6', -0.9 + i * 0.06, F + 0.75 + i * 0.02, -1.1, g);
+      cyl(0.04, 0.2, '#7a4a2a', 0.15, F + 0.75, -1.1, g);
+      add(new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.05, 12, 32), mat('#3a3a3a')), 0.15, F + 1.28, -1.1, g);
+      add(new THREE.Mesh(new THREE.CircleGeometry(0.28, 32), mat('#bfe3ff', { transparent:true, opacity:0.45 })), 0.15, F + 1.28, -1.1, g);
+      box(0.7, 1.1, 0.6, '#8b95a5', -1.4, F, 0.6, g);
+    },
+    library(g) {
+      box(3, 1.9, 0.1, '#6b4630', -0.2, F, -1.85, g);
+      for (const x of [-1.7, 1.3]) box(0.08, 1.9, 0.5, '#6b4630', x, F, -1.6, g);
+      const colors = ['#c0392b', '#2e86de', '#27ae60', '#f39c12', '#8e44ad', '#16a085', '#d35400'];
+      for (let s = 0; s < 3; s++) {
+        const y = F + 0.1 + s * 0.6;
+        box(3, 0.05, 0.5, '#7a5236', -0.2, y, -1.6, g);
+        for (let x = -1.6, i = s * 3; x < 1.05; i++) {
+          const w = 0.12 + (i % 3) * 0.04, h = 0.36 + (i % 4) * 0.05;
+          box(w, h, 0.34, colors[i % colors.length], x + w / 2, y + 0.05, -1.62, g);
+          x += w + 0.025;
+        }
+      }
+      box(0.8, 0.45, 0.8, '#a0522d', -0.9, F, 0.4, g);
+      box(0.8, 0.55, 0.18, '#a0522d', -0.9, F + 0.45, 0.09, g);
+    },
+    coding(g) {
+      box(2.2, 0.06, 0.9, '#e9e6df', -0.3, F + 0.72, -1.3, g);
+      for (const [x, z] of [[-1.3, -1.7], [0.7, -1.7], [-1.3, -0.9], [0.7, -0.9]]) box(0.06, 0.72, 0.06, '#555', x, F, z, g);
+      box(0.12, 0.25, 0.08, '#333', -0.3, F + 0.78, -1.62, g);
+      box(1.0, 0.6, 0.05, '#222', -0.3, F + 0.98, -1.62, g);
+      box(0.92, 0.52, 0.01, '', -0.3, F + 1.02, -1.59, g, glow('#5b8fd6'));
+      box(0.6, 0.03, 0.22, '#444', -0.3, F + 0.78, -1.15, g);
+      cyl(0.3, 0.08, '#333', -0.3, F + 0.45, -0.35, g);
+      cyl(0.04, 0.45, '#666', -0.3, F, -0.35, g);
+    },
+    terminal(g) {
+      for (const x of [-1.35, -0.4, 0.55]) {
+        box(0.8, 1.9, 0.8, '#2d3038', x, F, -1.45, g);
+        for (let i = 0; i < 8; i++) {
+          const y = F + 0.2 + i * 0.2;
+          box(0.4, 0.08, 0.01, '#454a57', x + 0.12, y, -1.045, g);
+          const led = box(0.05, 0.04, 0.01, '', x - 0.25, y + 0.02, -1.045, g, glow('#2ecc71', 1.2));
+          led.userData.p = Math.random() * 6;
+          leds.push(led);
+        }
+      }
+    },
+    web(g) {
+      cyl(0.65, 0.05, '#fdfdfd', -0.5, F + 0.72, -0.9, g);
+      cyl(0.06, 0.72, '#555', -0.5, F, -0.9, g);
+      cyl(0.3, 0.03, '#555', -0.5, F, -0.9, g);
+      box(0.6, 0.03, 0.4, '#bbb', -0.6, F + 0.77, -0.85, g);
+      const lid = box(0.6, 0.4, 0.02, '', -0.6, F + 0.79, -1.06, g, glow('#7fb3ff', 0.6));
+      lid.rotation.x = -0.25;
+      cyl(0.07, 0.14, '#fff', -0.05, F + 0.77, -0.7, g);
+      cyl(0.06, 0.01, '#5b3a1e', -0.05, F + 0.91, -0.7, g);
+      cyl(0.25, 0.06, '#c0392b', -0.5, F + 0.45, 0.1, g);
+      cyl(0.04, 0.45, '#555', -0.5, F, 0.1, g);
+    },
+    meeting(g) {
+      box(2.2, 0.06, 1.2, '#a07850', -0.3, F + 0.7, -0.5, g);
+      for (const x of [-1.2, 0.6]) box(0.08, 0.7, 1, '#6d4c33', x, F, -0.5, g);
+      for (const x of [-0.9, 0.3]) for (const z of [-1.3, 0.35]) box(0.45, 0.45, 0.45, '#4a6fa5', x, F, z, g);
+      box(2, 1, 0.05, '#ffffff', -0.3, F + 0.4, -1.9, g);
+      [['#f7d154', -0.9, 1.0], ['#f39c9c', -0.55, 0.75], ['#9cd3f3', 0.1, 0.95], ['#b8e994', 0.4, 0.7]]
+        .forEach(([c, x, y]) => box(0.22, 0.22, 0.01, c, x, F + y, -1.87, g));
+    },
+    phone(g) {
+      const x = -1.1, z = -1.1, red = '#c0392b';
+      box(1.2, 0.1, 1.2, '#8e2a20', x, F, z, g);
+      box(1.25, 0.12, 1.25, red, x, F + 2.1, z, g);
+      for (const dx of [-0.55, 0.55]) for (const dz of [-0.55, 0.55]) box(0.1, 2, 0.1, red, x + dx, F + 0.1, z + dz, g);
+      box(1.1, 2, 0.06, red, x, F + 0.1, z - 0.55, g);
+      box(0.25, 0.35, 0.1, '#222', x, F + 1.1, z - 0.47, g);
+      const glass = box(1.1, 1.9, 1.1, '#cfe8ff', x, F + 0.15, z, g,
+        new THREE.MeshStandardMaterial({ color:'#cfe8ff', transparent:true, opacity:0.22, depthWrite:false }));
+      glass.castShadow = false;
+    },
+    workshop(g) {
+      box(2.4, 0.08, 0.9, '#9b7653', -0.3, F + 0.8, -1.4, g);
+      for (const x of [-1.4, 0.8]) box(0.1, 0.8, 0.8, '#5c4330', x, F, -1.4, g);
+      box(0.7, 0.35, 0.35, '#c0392b', -0.9, F + 0.88, -1.45, g);
+      box(0.4, 0.05, 0.05, '#333', -0.9, F + 1.28, -1.45, g);
+      box(0.5, 0.05, 0.05, '#8b5a2b', 0.1, F + 0.88, -1.15, g);
+      box(0.08, 0.08, 0.22, '#555', 0.33, F + 0.88, -1.15, g);
+      add(new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.06, 8, 12), mat('#8a8a8a')), 0.55, F + 1.12, -1.6, g);
+      box(0.7, 0.6, 0.7, '#c49a6c', -1.3, F, 0.5, g);
+    },
+    lounge(g) {
+      const c = '#5b7fa6';
+      box(2.2, 0.4, 0.9, c, -0.3, F, -1.4, g);
+      box(2.2, 0.55, 0.25, c, -0.3, F + 0.4, -1.72, g);
+      for (const x of [-1.3, 0.7]) box(0.25, 0.3, 0.9, c, x, F + 0.4, -1.4, g);
+      box(1.2, 0.4, 0.55, '#7d5236', -0.3, F, -0.15, g);
+      cyl(0.07, 0.13, '#fff', -0.05, F + 0.4, -0.15, g);
+      cyl(0.22, 0.4, '#b5653d', 1.4, F, -1.5, g, 0.17);
+      add(new THREE.Mesh(new THREE.IcosahedronGeometry(0.45, 1), mat('#4f8a4b', { flatShading:true })), 1.4, F + 0.85, -1.5, g);
+    },
+  };
+  // where Claude stands in each room (lounge: on the sofa)
+  const SPOT = { lounge:[-0.3, 0.38, -1.25], default:[1.1, 0, 0.6] };
+
+  // ---------- build rooms ----------
+  const FLOOR = { desk:'#f3d9c4', search:'#d9e4f2', library:'#e8dcc8', coding:'#d6ebdc', terminal:'#d9d9e3',
+                  web:'#f2e3c9', meeting:'#e6d9ef', phone:'#f2d5d5', workshop:'#e3e0d3', lounge:'#f0e6d6' };
+  const base = add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), mat('#cfc7b8')), 0, -0.15, 0, scene);
+  const groups = {}, floors = {}, tags = {};
+  for (const r of state.rooms) {
+    const g = new THREE.Group();
+    floors[r.id] = box(ROOM, F, ROOM, '', 0, 0, 0, g,
+      new THREE.MeshStandardMaterial({ color:FLOOR[r.id] || '#eee', roughness:0.9 }));
+    box(ROOM, 1.3, 0.12, '#fbfaf7', 0, F, -ROOM / 2 + 0.06, g);
+    box(0.12, 1.3, ROOM, '#fbfaf7', -ROOM / 2 + 0.06, F, 0, g);
+    PROPS[r.id]?.(g);
+    const el = document.createElement('div');
+    el.className = 'label3d';
+    el.innerHTML = `${r.icon} ${r.name} <span class="n"></span>`;
+    const tag = new CSS2DObject(el);
+    tag.position.set(0.3, 0.3, ROOM / 2 - 0.35);
+    g.add(tag);
+    tags[r.id] = el;
+    groups[r.id] = g;
+    scene.add(g);
+  }
+  const ids = state.rooms.map(r => r.id);
+
+  // ---------- Claude ----------
+  const claude = new THREE.Group();
+  let body = add(new THREE.Mesh(new THREE.CapsuleGeometry(0.32, 0.4, 8, 20), mat(ACCENT, { roughness:0.5 })), 0, BODY_Y, 0, claude);
+  let bodyY = BODY_Y;
+  for (const x of [-0.12, 0.12]) ball(0.05, '#1f1e1d', x, 0.3, 0.29, body);
+  const bubbleEl = document.createElement('div');
+  bubbleEl.className = 'bubble3d';
+  const bubble = new CSS2DObject(bubbleEl);
+  bubble.position.set(0, 1.55, 0);
+  claude.add(bubble);
+  scene.add(claude);
+
+  // Swap the capsule for the Clawd mascot (viewer/clawd.stl). If it can't load, the capsule stays.
+  new STLLoader().load('/clawd.stl', geo => {
+    // the STL is already Y-up with its face on +Z, matching the scene: just centre it on the floor
+    geo.computeBoundingBox();
+    const bb = geo.boundingBox, size = bb.getSize(new THREE.Vector3());
+    const s = 1.0 / Math.max(size.x, size.z);   // 1 unit wide: fits the 1.2-wide corridors
+    geo.translate(-(bb.min.x + bb.max.x) / 2, -bb.min.y, -(bb.min.z + bb.max.z) / 2);
+    geo.scale(s, s, s);
+    const mascot = add(new THREE.Mesh(geo, mat(ACCENT, { roughness:0.55 })), 0, 0, 0, claude);
+    claude.remove(body);
+    body = mascot;
+    bodyY = 0;
+    bubble.position.y = size.y * s + 0.45;
+  }, undefined, () => {});
+
+  // ---------- state & movement ----------
+  let current = state.current, mode = 'idle', walk = null, yaw = 0, cols = 0, resetDir = false;
+  const faceFor = id => id === 'lounge' ? 0 : -1.2;
+  function spot(id) {
+    const s = SPOT[id] || SPOT.default;
+    return new THREE.Vector3(s[0], F + s[1], s[2]).add(groups[id].position);
+  }
+  // Walking route: rooms are open at the front and right, so Claude backs out through its doorway,
+  // follows the corridor in front of the row, crosses rows through a gap between columns,
+  // and enters the target room the same way.
+  const SPEED = 4, DOOR = [1.1, 1.5], VIA = { lounge:[[0.7, -0.7]] };   // VIA: steer round the coffee table
+  const at = (id, x, z) => new THREE.Vector3(x, F, z).add(groups[id].position);
+  const approach = id => [at(id, ...DOOR), ...(VIA[id] || []).map(([x, z]) => at(id, x, z)), spot(id)];
+  function route(from, to) {
+    const step = ROOM + GAP, a = groups[from].position, b = groups[to].position;
+    const front = p => p.z + ROOM / 2 + GAP / 2;
+    const ax = a.x + DOOR[0], bx = b.x + DOOR[0];
+    const pts = approach(from).reverse().slice(1);
+    pts.push(new THREE.Vector3(ax, F, front(a)));
+    if (Math.abs(a.z - b.z) > 0.01) {
+      const gaps = Array.from({ length:cols + 1 }, (_, c) => (c - cols / 2) * step);
+      const cost = g => Math.abs(g - ax) + Math.abs(g - bx);
+      const gx = gaps.reduce((best, g) => cost(g) < cost(best) ? g : best);
+      pts.push(new THREE.Vector3(gx, F, front(a)), new THREE.Vector3(gx, F, front(b)));
+    }
+    pts.push(new THREE.Vector3(bx, F, front(b)), ...approach(to));
+    return pts;
+  }
+
+  function place(id, animate, hurry) {
+    if (!groups[id]) return 0;
+    const to = spot(id);
+    if (animate && !reduceMotion && id !== current && claude.position.distanceTo(to) > 0.01) {
+      const pts = [claude.position.clone(), ...route(current, id)], lens = [];
+      for (let i = 1; i < pts.length; i++) lens.push(pts[i].distanceTo(pts[i - 1]));
+      const total = lens.reduce((s, l) => s + l, 0);
+      const dur = Math.min(total / SPEED, hurry ? 1.0 : 2.4) * 1000;   // long or hurried walks speed up
+      walk = { pts, lens, total, dur, t0:performance.now(), endYaw:faceFor(id) };
+    } else {
+      walk = null;
+      claude.position.copy(to);
+      yaw = faceFor(id);
+    }
+    current = id;
+    mode = id === 'lounge' ? 'idle' : 'working';
+    const room = state.rooms.find(r => r.id === id);
+    host.setAttribute('aria-label', `3D office. Claude is in the ${room.name.toLowerCase()}.`);
+    for (const k of ids) {
+      const on = k === id, m = floors[k].material;
+      m.emissive.set(on ? ACCENT : '#000');
+      m.emissiveIntensity = on ? 0.3 : 0;
+      tags[k].classList.toggle('active', on);
+    }
+    return walk ? walk.dur : 0;
+  }
+  const say = text => { bubbleEl.textContent = text || ''; };
+  const count = (id, n) => { if (tags[id]) tags[id].querySelector('.n').textContent = n ? '· ' + n : ''; };
+
+  // ---------- layout: 5×2 rooms on wide screens, 2×5 on narrow ones ----------
+  function layout() {
+    const w = host.clientWidth, h = host.clientHeight;
+    if (!w || !h) return;
+    renderer.setSize(w, h);
+    labels.setSize(w, h);
+    camera.aspect = w / h;
+    const c = w < 640 ? 2 : 5, rows = Math.ceil(ids.length / c), step = ROOM + GAP;
+    const changed = c !== cols;
+    if (changed) {
+      cols = c;
+      ids.forEach((id, i) => groups[id].position.set((i % c - (c - 1) / 2) * step, 0, (Math.floor(i / c) - (rows - 1) / 2) * step));
+      base.scale.set(c * step + GAP, 0.3, rows * step + GAP);
+      walk = null;
+      claude.position.copy(spot(current));
+    }
+    // pull the camera back until the whole floor fits
+    const elev = Math.atan2(1.15, 1), vf = THREE.MathUtils.degToRad(camera.fov);
+    const hf = 2 * Math.atan(Math.tan(vf / 2) * camera.aspect);
+    const halfW = c * step / 2, halfD = (rows * step * Math.sin(elev) + 2.5 * Math.cos(elev)) / 2;
+    const dist = Math.max(halfW / Math.tan(hf / 2), halfD / Math.tan(vf / 2)) * 1.15;
+    const dir = camera.position.clone().sub(controls.target);
+    if (changed || resetDir || dir.lengthSq() < 1e-6) dir.set(0, 1.15, 1);
+    resetDir = false;
+    camera.position.copy(controls.target).add(dir.normalize().multiplyScalar(dist));
+    controls.minDistance = dist * 0.35;
+    controls.maxDistance = dist * 1.6;
+    camera.updateProjectionMatrix();
+  }
+
+  function tick(now) {
+    requestAnimationFrame(tick);
+    if (!host.offsetParent) return;   // 2D view: don't render
+    const t = now / 1000;
+    let gait = 0, walking = false;
+    if (walk) {
+      // ease in and out over the whole route, then find the segment Claude is on
+      const k = Math.min(1, (now - walk.t0) / walk.dur), e = k * k * (3 - 2 * k);
+      let d = e * walk.total, i = 0;
+      while (i < walk.lens.length - 1 && d > walk.lens[i]) d -= walk.lens[i++];
+      const p0 = walk.pts[i], p1 = walk.pts[i + 1];
+      claude.position.lerpVectors(p0, p1, walk.lens[i] ? Math.min(1, d / walk.lens[i]) : 1);
+      if (p1.x !== p0.x || p1.z !== p0.z) yaw = Math.atan2(p1.x - p0.x, p1.z - p0.z);
+      gait = e * walk.total * 5.5;   // step phase follows distance, so fast walks take quicker steps
+      walking = true;
+      if (k >= 1) { yaw = walk.endYaw; walk = null; }
+    }
+    // waddle while walking: bob up and rock side to side with each step
+    const bob = walking ? Math.abs(Math.sin(gait)) * 0.08
+              : mode === 'working' ? Math.abs(Math.sin(t * 6)) * 0.06 : 0;
+    body.position.y = bodyY + bob;
+    body.rotation.z += ((walking ? Math.sin(gait) * 0.14 : 0) - body.rotation.z) * 0.3;
+    body.scale.y = mode === 'idle' && !walking ? 1 + Math.sin(t * 2) * 0.02 : 1;
+    const d = yaw - claude.rotation.y;
+    claude.rotation.y += Math.atan2(Math.sin(d), Math.cos(d)) * (walking ? 0.25 : 0.15);
+    const speed = current === 'terminal' ? 14 : 3;
+    for (const l of leds) l.material.emissiveIntensity = Math.sin(t * speed + l.userData.p) > 0 ? 1.6 : 0.15;
+    controls.update();
+    renderer.render(scene, camera);
+    labels.render(scene, camera);
+  }
+
+  // ---------- hook into the page ----------
+  window.view3d = { place, say, count };
+  document.body.classList.add('has3d');
+  layout();
+  new ResizeObserver(layout).observe(host);
+  const viewBtn = document.getElementById('view'), resetBtn = document.getElementById('resetview');
+  const legend = document.getElementById('legend');
+  resetBtn.onclick = () => { controls.target.set(0, 0, 0); resetDir = true; layout(); };
+  let flat = false;
+  try { flat = localStorage.getItem('activity-feed-view') === '2d'; } catch (e) {}
+  function setFlat(f) {
+    document.body.classList.toggle('flat', f);
+    viewBtn.textContent = f ? '3D view' : '2D view';
+    resetBtn.hidden = f;
+    legend.textContent = 'Numbers count the actions in each room since the log was last cleared.' +
+      (f ? '' : ' Drag to rotate, scroll to zoom.');
+    try { localStorage.setItem('activity-feed-view', f ? '2d' : '3d'); } catch (e) {}
+    window.officeRefresh();
+  }
+  viewBtn.hidden = false;
+  viewBtn.onclick = () => setFlat(!document.body.classList.contains('flat'));
+  setFlat(flat);
+  say(state.bubble);
+  for (const id of ids) count(id, state.counts[id]);
+  requestAnimationFrame(tick);
+</script>
+</body>
+</html>

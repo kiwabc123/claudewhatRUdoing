@@ -1,0 +1,5 @@
+{
+  "name": "activity-feed",
+  "version": "1.0.0",
+  "description": "Logs every action Claude takes (tool calls, prompts, finishes) and shows them live in a small browser page."
+}

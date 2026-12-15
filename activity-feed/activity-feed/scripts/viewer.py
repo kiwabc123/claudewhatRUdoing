@@ -1,0 +1,529 @@
+#!/usr/bin/env python3
+"""Serves the live activity feed at http://localhost:8765 (local only).
+The page can also send prompts to Claude, which runs in the background as
+`claude -p` in the folder given by --cwd (default: where you start this).
+Run:  python3 viewer.py        (optional: --port 9000 --cwd ~/my-project)"""
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import threading
+import time
+import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from datetime import datetime
+from urllib.parse import urlparse, parse_qs
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+PLUGIN_ROOT = os.path.normpath(os.path.join(HERE, ".."))
+PAGE = os.path.join(PLUGIN_ROOT, "viewer", "index.html")
+MASCOT = os.path.join(PLUGIN_ROOT, "viewer", "clawd.stl")
+LOG_FILE = os.path.join(os.path.expanduser("~"), ".claude", "activity-feed", "events.jsonl")
+MODES = {"default", "acceptEdits", "auto", "plan"}
+# Claude Code saves each session as ~/.claude/projects/<folder, non-alphanumerics as "-">/<id>.jsonl
+PROJECTS_DIR = os.path.join(os.path.expanduser("~"), ".claude", "projects")
+SESSION_ID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+
+chat = []  # messages for the page's chat panel: {ts, role, text}
+run = {"proc": None, "session": None, "stopped": False, "cwd": os.getcwd()}
+lock = threading.Lock()
+
+
+def read_events(since):
+    if not os.path.exists(LOG_FILE):
+        return [], 0
+    with open(LOG_FILE, encoding="utf-8") as f:
+        lines = f.readlines()
+    events = []
+    for line in lines[since:]:
+        try:
+            events.append(json.loads(line))
+        except ValueError:
+            pass
+    return events, len(lines)
+
+
+def say(role, text):
+    with lock:
+        chat.append({"ts": time.time(), "role": role, "text": text})
+
+
+def read_claude(proc, prompt):
+    """Send the prompt on stdin, then turn Claude's stream-json output into chat messages."""
+    try:
+        proc.stdin.write(prompt)
+        proc.stdin.close()
+    except OSError:
+        pass
+    got_result, other = False, []
+    for line in proc.stdout:
+        try:
+            msg = json.loads(line)
+        except ValueError:
+            if line.strip():
+                other.append(line.strip())
+            continue
+        if not isinstance(msg, dict):
+            continue
+        if msg.get("session_id"):
+            run["session"] = msg["session_id"]
+        kind = msg.get("type")
+        if kind == "system" and msg.get("subtype") == "init":
+            skills_cache[run["cwd"]] = describe_commands(msg)
+        elif kind == "assistant" and not msg.get("parent_tool_use_id"):
+            for block in (msg.get("message") or {}).get("content") or []:
+                if block.get("type") == "text" and block.get("text", "").strip():
+                    say("claude", block["text"].strip())
+        elif kind == "result":
+            got_result = True
+            if msg.get("is_error"):
+                say("error", msg.get("result") or msg.get("subtype") or "Claude stopped with an error")
+            denied = sorted({d.get("tool_name", "?") for d in msg.get("permission_denials") or []})
+            if denied:
+                say("note", "Skipped because they need your approval: " + ", ".join(denied)
+                    + ". Pick a mode that allows them and ask again.")
+    code = proc.wait()
+    if run["session"]:
+        # A killed run never sends Claude's Stop hook; log one so the page stops showing "Working"
+        log_finish(run["session"], run["stopped"])
+    if run["stopped"]:
+        say("note", "Stopped.")
+    elif not got_result:
+        say("error", "\n".join(other[-10:]) or f"claude exited with code {code}")
+    with lock:
+        run["proc"] = None
+
+
+def log_finish(session, stopped):
+    entry = {"ts": time.time(), "session": session[:8], "event": "Stop", "tool": "", "id": "",
+             "source": "page", "status": "finished", "stopped": stopped,
+             "detail": "Stopped from the page" if stopped else "Claude finished responding"}
+    try:
+        os.makedirs(os.path.dirname(LOG_FILE), exist_ok=True)
+        with open(LOG_FILE, "a", encoding="utf-8") as f:
+            f.write(json.dumps(entry) + "\n")
+    except OSError:
+        pass
+
+
+def start_claude(prompt, mode):
+    exe = shutil.which("claude")
+    if not exe:
+        return "Couldn't find the claude command on PATH."
+    cmd = [exe, "-p", "--output-format", "stream-json", "--verbose", "--plugin-dir", PLUGIN_ROOT]
+    if mode != "default":
+        cmd += ["--permission-mode", mode]
+    with lock:
+        if run["proc"]:
+            return "Claude is still working on the last request."
+        if run["session"]:
+            cmd += ["--resume", run["session"]]
+        try:
+            # the prompt goes in on stdin, never on the command line
+            # ACTIVITY_FEED_SOURCE lets the log show these runs as "chat box"
+            proc = subprocess.Popen(cmd, cwd=run["cwd"], stdin=subprocess.PIPE,
+                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                    text=True, encoding="utf-8", errors="replace",
+                                    env={**os.environ, "ACTIVITY_FEED_SOURCE": "page"})
+        except OSError as e:
+            return f"Couldn't start claude: {e}"
+        run["proc"], run["stopped"] = proc, False
+        chat.append({"ts": time.time(), "role": "you", "text": prompt})
+    threading.Thread(target=read_claude, args=(proc, prompt), daemon=True).start()
+    return None
+
+
+def kill_tree(proc):
+    if os.name == "nt":  # claude is a .cmd wrapper on Windows; kill the whole tree
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True)
+    else:
+        proc.terminate()
+
+
+def stop_claude():
+    proc = run["proc"]
+    if not proc:
+        return
+    run["stopped"] = True
+    kill_tree(proc)
+
+
+# ---------- skills and commands for the chat box's "/" menu ----------
+skills_cache = {}  # folder -> [{name, description}]
+probing = set()
+# Claude's own session commands are left out of the menu, except these that do real work
+USEFUL_BUILTINS = {"init": "Create a CLAUDE.md file that documents this project",
+                   "security-review": "Review the pending changes on this branch for security issues"}
+
+
+def frontmatter_description(path):
+    """The `description:` field from a SKILL.md or command file's front matter."""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            lines = f.read(16384).split("\n")
+    except OSError:
+        return ""
+    if not lines or lines[0].strip() != "---":
+        return ""
+    for i, line in enumerate(lines[1:], 1):
+        if line.strip() == "---":
+            break
+        if line.startswith("description:"):
+            value = line[len("description:"):].strip()
+            if value in ("", ">", "|", ">-", "|-"):  # folded over the following indented lines
+                more = []
+                for nxt in lines[i + 1:]:
+                    if not nxt.startswith((" ", "\t")):
+                        break
+                    more.append(nxt.strip())
+                value = " ".join(more)
+            value = value.strip().strip("\"'")
+            return value if len(value) <= 160 else value[:159] + "…"
+    return ""
+
+
+def command_file(name, cwd, plugins):
+    home = os.path.join(os.path.expanduser("~"), ".claude")
+    plugin, _, short_name = name.rpartition(":")
+    if plugin:
+        base = plugins.get(plugin)
+        if not base or base == "builtin":
+            return None
+        candidates = [os.path.join(base, "skills", short_name, "SKILL.md"),
+                      os.path.join(base, "commands", short_name + ".md")]
+    else:
+        roots = (os.path.join(cwd, ".claude"), home)
+        candidates = [os.path.join(r, "skills", name, "SKILL.md") for r in roots] + \
+                     [os.path.join(r, "commands", name + ".md") for r in roots]
+    return next((p for p in candidates if os.path.isfile(p)), None)
+
+
+def describe_commands(init):
+    """Skills and custom commands from Claude's start-up message, with their descriptions."""
+    plugins = {p.get("name"): p.get("path") for p in init.get("plugins") or [] if isinstance(p, dict)}
+    cwd = init.get("cwd") or run["cwd"]
+    skills = list(init.get("skills") or [])
+    terminal_only = set(init.get("terminal_slash_commands") or [])
+    others = [c for c in init.get("slash_commands") or [] if c not in skills and c not in terminal_only]
+    out = []
+    for name in skills + others:
+        path = command_file(name, cwd, plugins)
+        if name in skills or path or name in USEFUL_BUILTINS:
+            desc = frontmatter_description(path) if path else USEFUL_BUILTINS.get(name, "")
+            out.append({"name": name, "description": desc})
+    return out
+
+
+def probe_skills(cwd):
+    """Start Claude just long enough to read its skill list, which it prints before calling the model."""
+    exe = shutil.which("claude")
+    if not exe or cwd in probing:
+        return
+    probing.add(cwd)
+    try:
+        proc = subprocess.Popen(
+            [exe, "-p", "--output-format", "stream-json", "--verbose", "--no-session-persistence", "--max-turns", "1"],
+            cwd=cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            text=True, encoding="utf-8", errors="replace", env={**os.environ, "ACTIVITY_FEED_SKIP": "1"})
+        try:
+            proc.stdin.write("hi")
+            proc.stdin.close()
+            for line in proc.stdout:
+                try:
+                    msg = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(msg, dict) and msg.get("subtype") == "init":
+                    skills_cache[cwd] = describe_commands(msg)
+                    break
+        finally:
+            kill_tree(proc)
+    except OSError:
+        pass
+    finally:
+        probing.discard(cwd)
+
+
+def prefetch_skills(cwd):
+    if cwd not in skills_cache and cwd not in probing:
+        threading.Thread(target=probe_skills, args=(cwd,), daemon=True).start()
+
+
+def new_chat():
+    with lock:
+        if run["proc"]:
+            return "Stop Claude first."
+        run["session"] = None
+        chat.clear()
+    return None
+
+
+def set_cwd(path):
+    path = os.path.abspath(os.path.expanduser(str(path).strip().strip('"')))
+    if not os.path.isdir(path):
+        return f"That folder doesn't exist: {path}"
+    with lock:
+        if run["proc"]:
+            return "Stop Claude before changing the folder."
+        run["cwd"], run["session"] = path, None
+        chat.clear()
+        chat.append({"ts": time.time(), "role": "note",
+                     "text": f"Claude now works in {path}. This is a new chat."})
+    return None
+
+
+def read_lines(path, head=0, tail=0):
+    """Parsed JSON lines from the start or the end of a session file (these can be huge)."""
+    with open(path, "rb") as f:
+        if tail:
+            size = f.seek(0, 2)
+            f.seek(max(0, size - tail))
+            data = f.read()
+            if size > tail:
+                data = data.split(b"\n", 1)[-1]  # drop the cut-off first line
+        else:
+            data = f.read(head)
+            if len(data) == head:
+                data = data.rsplit(b"\n", 1)[0]  # drop the cut-off last line
+    out = []
+    for line in data.decode("utf-8", "replace").splitlines():
+        try:
+            d = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(d, dict):
+            out.append(d)
+    return out
+
+
+def message_text(d):
+    """Plain text of a user or Claude message; '' for tool calls, tool results and system notes."""
+    if d.get("type") not in ("user", "assistant") or d.get("isMeta") or d.get("isSidechain"):
+        return ""
+    c = (d.get("message") or {}).get("content")
+    if isinstance(c, list):
+        c = "\n".join(b.get("text", "") for b in c if isinstance(b, dict) and b.get("type") == "text")
+    c = c.strip() if isinstance(c, str) else ""
+    if c.startswith(("<command-", "<local-command", "<system-reminder", "[Request interrupted",
+                     "This session is being continued")):
+        return ""
+    return c
+
+
+def message_ts(d):
+    try:
+        return datetime.fromisoformat(d["timestamp"].replace("Z", "+00:00")).timestamp()
+    except (KeyError, TypeError, ValueError):
+        return time.time()
+
+
+def session_info(path):
+    head, tail = read_lines(path, head=128 * 1024), read_lines(path, tail=64 * 1024)
+    title = next((d["aiTitle"] for d in reversed(head + tail) if d.get("aiTitle")), "")
+    title = title or next((t for d in head if d.get("type") == "user" and (t := message_text(d))), "")
+    return {"id": os.path.basename(path)[:-6], "title": " ".join(title.split())[:90],
+            "mtime": os.path.getmtime(path)}
+
+
+CWD_FIELD = re.compile(rb'"cwd":\s*("(?:[^"\\]|\\.)*")')
+
+
+def find_cwd(files):
+    """The folder a project's sessions ran in. It can sit over 1MB into a file, so scan raw bytes."""
+    for path in files[:5]:
+        with open(path, "rb") as f:
+            m = CWD_FIELD.search(f.read(4 * 1024 * 1024))
+        if m:
+            try:
+                return json.loads(m.group(1))
+            except ValueError:
+                pass
+    return ""
+
+
+def session_files(folder):
+    try:
+        names = os.listdir(folder)
+    except OSError:
+        return []
+    files = [os.path.join(folder, n) for n in names if n.endswith(".jsonl") and SESSION_ID.match(n[:-6])]
+    return sorted(files, key=os.path.getmtime, reverse=True)
+
+
+def list_projects():
+    """Folders Claude Code has been used in, most recent first."""
+    out = []
+    try:
+        folders = [os.path.join(PROJECTS_DIR, n) for n in os.listdir(PROJECTS_DIR)]
+    except OSError:
+        return out
+    for folder in folders:
+        files = session_files(folder)
+        if not files:
+            continue
+        cwd = find_cwd(files)
+        if cwd and os.path.isdir(cwd):
+            out.append({"cwd": cwd, "mtime": os.path.getmtime(files[0]), "count": len(files)})
+    return sorted(out, key=lambda p: p["mtime"], reverse=True)
+
+
+def project_folder(cwd):
+    name = re.sub(r"[^A-Za-z0-9]", "-", cwd)
+    if os.path.isdir(os.path.join(PROJECTS_DIR, name)):
+        return os.path.join(PROJECTS_DIR, name)
+    try:  # Windows paths are case-insensitive
+        return next((os.path.join(PROJECTS_DIR, n) for n in os.listdir(PROJECTS_DIR) if n.lower() == name.lower()), None)
+    except OSError:
+        return None
+
+
+def list_sessions(cwd):
+    folder = project_folder(os.path.abspath(os.path.expanduser(cwd.strip().strip('"'))))
+    # chats with no messages are stubs left when a chat moved to a new session
+    infos = (session_info(f) for f in session_files(folder)[:40]) if folder else ()
+    return [s for s in infos if s["title"]][:30]
+
+
+def resume_session(path, session):
+    """Point the chat box at an existing Claude session and show its last few messages."""
+    cwd = os.path.abspath(os.path.expanduser(str(path).strip().strip('"')))
+    if not os.path.isdir(cwd):
+        return f"That folder doesn't exist: {cwd}"
+    session = str(session)
+    folder = project_folder(cwd)
+    file = os.path.join(folder, session + ".jsonl") if folder and SESSION_ID.match(session) else ""
+    if not os.path.isfile(file):
+        return "Couldn't find that chat in this folder. Pick one from the list."
+    info = session_info(file)
+    # files also hold large API-request records, so read well back to find the last few messages
+    recent = [(d, t) for d in read_lines(file, tail=4 * 1024 * 1024) if (t := message_text(d))][-6:]
+    with lock:
+        if run["proc"]:
+            return "Stop Claude before switching chats."
+        run["cwd"], run["session"] = cwd, session
+        chat.clear()
+        chat.append({"ts": time.time(), "role": "note",
+                     "text": f"Continuing “{info['title']}” in {cwd}. "
+                             "Its last few messages are below; anything you send continues this chat."})
+        for d, text in recent:
+            chat.append({"ts": message_ts(d), "role": "claude" if d["type"] == "assistant" else "you",
+                         "text": text if len(text) <= 4000 else text[:3999] + "…"})
+    return None
+
+
+def since_param(url):
+    try:
+        return max(0, int(parse_qs(url.query).get("since", ["0"])[0]))
+    except ValueError:
+        return 0
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def send(self, code, body, ctype):
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def is_local(self, check_origin):
+        """Blocks other websites (and DNS rebinding) from using this server,
+        since /ask can make Claude act on your files."""
+        hosts = {f"localhost:{self.server.server_port}", f"127.0.0.1:{self.server.server_port}"}
+        if self.headers.get("Host", "") not in hosts:
+            return False
+        origin = self.headers.get("Origin")
+        return not (check_origin and origin and origin not in {"http://" + h for h in hosts})
+
+    def do_GET(self):
+        if not self.is_local(False):
+            return self.send(403, b"forbidden", "text/plain")
+        url = urlparse(self.path)
+        if url.path == "/":
+            with open(PAGE, "rb") as f:
+                self.send(200, f.read(), "text/html; charset=utf-8")
+        elif url.path == "/clawd.stl" and os.path.exists(MASCOT):
+            with open(MASCOT, "rb") as f:
+                self.send(200, f.read(), "model/stl")
+        elif url.path == "/events":
+            events, total = read_events(since_param(url))
+            body = json.dumps({"events": events, "next": total}).encode()
+            self.send(200, body, "application/json")
+        elif url.path == "/chat":
+            with lock:
+                body = json.dumps({"messages": chat[since_param(url):], "next": len(chat),
+                                   "busy": run["proc"] is not None,
+                                   "resumed": bool(run["session"]), "session": run["session"],
+                                   "cwd": run["cwd"]})
+            self.send(200, body.encode(), "application/json")
+        elif url.path == "/skills":
+            cwd = run["cwd"]
+            prefetch_skills(cwd)
+            body = {"skills": skills_cache.get(cwd, []), "ready": cwd in skills_cache, "cwd": cwd}
+            self.send(200, json.dumps(body).encode(), "application/json")
+        elif url.path == "/projects":
+            self.send(200, json.dumps({"projects": list_projects()}).encode(), "application/json")
+        elif url.path == "/sessions":
+            cwd = parse_qs(url.query).get("cwd", [""])[0]
+            self.send(200, json.dumps({"sessions": list_sessions(cwd)}).encode(), "application/json")
+        else:
+            self.send(404, b"not found", "text/plain")
+
+    def do_POST(self):
+        if not self.is_local(True):
+            return self.send(403, b"forbidden", "text/plain")
+        url = urlparse(self.path)
+        try:
+            body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+        except ValueError:
+            body = None
+        if not isinstance(body, dict):
+            return self.send(400, b'{"error": "Bad request."}', "application/json")
+        if url.path == "/ask":
+            prompt = str(body.get("prompt", "")).strip()
+            mode = body.get("mode") if body.get("mode") in MODES else "default"
+            err = start_claude(prompt, mode) if prompt else "Type something first."
+        elif url.path == "/stop":
+            err = stop_claude()
+        elif url.path == "/new":
+            err = new_chat()
+        elif url.path == "/cwd":
+            err = set_cwd(body.get("path", ""))
+        elif url.path == "/resume":
+            err = resume_session(body.get("path", ""), body.get("session", ""))
+        elif url.path == "/clear":
+            if os.path.exists(LOG_FILE):
+                open(LOG_FILE, "w").close()
+            err = None
+        else:
+            return self.send(404, b"not found", "text/plain")
+        self.send(409 if err else 200, json.dumps({"error": err}).encode(), "application/json")
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--port", type=int, default=8765)
+    ap.add_argument("--cwd", default=os.getcwd(), help="folder Claude works in when you ask from the page")
+    ap.add_argument("--no-open", action="store_true")
+    args = ap.parse_args()
+    run["cwd"] = os.path.abspath(os.path.expanduser(args.cwd))
+    server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
+    url = f"http://localhost:{args.port}"
+    print(f"Activity feed: {url}  (Ctrl+C to stop)")
+    print(f"Prompts from the page run Claude in: {run['cwd']}")
+    prefetch_skills(run["cwd"])  # so the chat box's "/" menu is ready when you first need it
+    if not args.no_open:
+        webbrowser.open(url)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        stop_claude()
+
+
+if __name__ == "__main__":
+    main()
