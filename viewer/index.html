@@ -131,7 +131,7 @@
      so you can watch Claude work while you talk to it ---------- */
   @media (min-width:1100px) {
     #stage { display:grid; grid-template-columns:minmax(0, 1fr) clamp(380px, 32vw, 560px);
-             height:calc(100vh - 46px); min-height:560px; }
+             height:calc(100vh - var(--headh, 46px)); min-height:560px; }
     #officecol, #chatcol { display:flex; flex-direction:column; min-height:0; }
     #officebar, #chatcol .sectionhead { min-height:28px; margin-top:12px; }
     #chatcol .sectionhead { margin-left:0; margin-bottom:0; }
@@ -140,6 +140,7 @@
     #chat { flex:1; min-height:0; display:flex; flex-direction:column; margin:12px 16px 16px 0; }
     #msgs, #msgs:empty { display:block; flex:1; max-height:none; }
     #ask { border-top:1px solid var(--line); }
+    #prompt { flex-basis:100%; }
     #msgs:empty::before { content:'Your conversation shows here. The office on the left follows what Claude does.';
                           display:block; padding:16px 0; color:var(--muted); font-size:13px; }
   }
@@ -159,6 +160,10 @@
   .meta { display:flex; gap:8px; align-items:baseline; font-size:12px; white-space:nowrap; }
   .state { color:var(--muted); }
   .state.working { color:var(--run); }
+  .state.done { color:var(--muted); }   /* finished is the normal case: only working and failures get color */
+  .group.live > summary { box-shadow:inset 3px 0 var(--accent); }
+  .day > h3 { position:sticky; top:var(--headh, 46px); z-index:2; margin:0; padding:12px 16px 6px;
+              font-size:12px; font-weight:600; color:var(--muted); background:var(--bg); }
   .state .f { color:var(--bad); }
   .sess { padding:0 6px; border-radius:8px; color:var(--fg);
           background:hsl(var(--h, 0) 50% 50% / .16); border:1px solid hsl(var(--h, 0) 50% 50% / .35); }
@@ -221,10 +226,10 @@
               aria-expanded="false" aria-autocomplete="list"
               placeholder="Ask Claude to do something (Enter to send, Shift+Enter for a new line)"></textarea>
     <select id="mode" aria-label="What Claude may do without asking">
-      <option value="default">Ask first: skip anything that needs approval</option>
-      <option value="acceptEdits">Allow file edits</option>
-      <option value="auto">Auto mode</option>
-      <option value="plan">Plan only, change nothing</option>
+      <option value="default">Ask first</option>
+      <option value="acceptEdits">Allow edits</option>
+      <option value="auto">Auto</option>
+      <option value="plan">Plan only</option>
     </select>
     <button class="primary" id="send">Send</button>
     <button type="button" id="stop" hidden>Stop</button>
@@ -267,6 +272,20 @@
 
 <script>
   const $ = id => document.getElementById(id);
+  // sticky things below the header need its height
+  new ResizeObserver(() => document.documentElement.style.setProperty('--headh', document.querySelector('header').offsetHeight + 'px'))
+    .observe(document.querySelector('header'));
+
+  // short labels in the mode menu, the full meaning on hover
+  const MODE_HELP = {
+    default:'Ask first: Claude skips anything that would need your approval',
+    acceptEdits:'Allow edits: Claude may change files, but skips other actions that need approval',
+    auto:'Auto: Claude decides what is safe to run without asking',
+    plan:'Plan only: Claude looks around and proposes a plan, changing nothing',
+  };
+  const modeHelp = () => { $('mode').title = MODE_HELP[$('mode').value]; };
+  modeHelp();
+  $('mode').addEventListener('change', modeHelp);
 
   // ---------- departments: which tools go to which room ----------
   const ROOMS = [
@@ -366,14 +385,15 @@
   }
 
   // ---------- status line ----------
-  let nowText = '';
+  let nowText = '', nowIdle = true, offline = false;
   function setNow(e) {
     const room = roomOf(e);
     nowText = e.status === 'finished' ? 'Idle in the lounge, waiting for you'
       : e.status === 'prompt' ? 'Reading your request at the front desk'
       : `Working in the ${room.name.toLowerCase()}` + (e.detail ? ': ' + e.detail : '');
+    nowIdle = e.status === 'finished';
     $('now').textContent = nowText;
-    $('now').className = e.status === 'finished' ? 'idle' : '';
+    $('now').className = nowIdle ? 'idle' : '';
     updateWorking();
   }
 
@@ -386,6 +406,29 @@
   const dur = s => s < 60 ? s.toFixed(s < 10 ? 1 : 0) + 's'
                           : Math.floor(s / 60) + 'm ' + String(Math.round(s % 60)).padStart(2, '0') + 's';
   const hue = s => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
+
+  // one section per day, newest first, headed "Today", "Yesterday" or the date
+  const days = {};
+  const dayKey = ts => new Date(ts * 1000).toDateString();
+  function dayName(key) {
+    const today = new Date(), yest = new Date(today - 864e5);
+    if (key === today.toDateString()) return 'Today';
+    const d = new Date(key), date = d.toLocaleDateString('en-GB', {day:'numeric', month:'short'});
+    return key === yest.toDateString() ? 'Yesterday, ' + date
+         : d.toLocaleDateString('en-GB', {weekday:'short'}) + ', ' + date;
+  }
+  function dayFor(ts) {
+    const key = dayKey(ts);
+    if (days[key]) return days[key];
+    const el = document.createElement('section');
+    el.className = 'day';
+    el.innerHTML = '<h3></h3><div></div>';
+    el.querySelector('h3').textContent = dayName(key);
+    feed.prepend(el);
+    return days[key] = { key, el, list:el.querySelector('div') };
+  }
+  // past midnight, "Today" becomes "Yesterday"
+  setInterval(() => { for (const k in days) days[k].el.querySelector('h3').textContent = dayName(k); }, 60000);
 
   function newGroup(e, prompt) {
     const g = { session:e.session, start:e.ts, end:0, state:'working', actions:0, failed:0,
@@ -401,11 +444,12 @@
     ask.title = prompt || 'Actions from before the first request in this log';
     ask.classList.toggle('quiet', !prompt);
     const s = el.querySelector('.sess');
-    s.textContent = e.source === 'page' ? 'chat box' : 'terminal ' + (e.session || '').slice(0, 4);
+    s.textContent = (e.source === 'page' ? 'chat box ' : 'terminal ') + (e.session || '').slice(0, 4);
     s.title = 'Claude session ' + (e.session || 'unknown');
     s.style.setProperty('--h', hue(e.session || ''));
     g.list = el.querySelector('.acts');
-    feed.prepend(el);
+    g.day = dayFor(e.ts);
+    g.day.list.prepend(el);
     groups.push(g);
     openGroup[e.session] = g;
     return g;
@@ -418,6 +462,7 @@
                : 'Done' + (g.end > g.start ? ' in ' + dur(g.end - g.start) : '');
     st.className = 'state ' + g.state;
     st.textContent = head + ', ' + n;
+    g.el.classList.toggle('live', g.state === 'working');
     if (g.failed) {
       const f = document.createElement('span');
       f.className = 'f';
@@ -545,6 +590,7 @@
       if (active && show) g.el.open = true;
       shown += show;
     }
+    for (const k in days) days[k].el.hidden = ![...days[k].list.children].some(el => !el.hidden);
     $('nomatch').hidden = !(active && groups.length && !shown);
   }
   $('search').addEventListener('input', applyFilter);
@@ -559,7 +605,9 @@
       next = d.next;
       if (firstLoad) {
         place(current, false);
-        groups.slice(0, -3).forEach(g => { g.el.open = false; });   // keep the newest 3 requests open
+        // keep the newest 3 requests open, but only today's
+        const today = dayKey(Date.now() / 1000);
+        groups.forEach((g, i) => { if (i < groups.length - 3 || g.day.key !== today) g.el.open = false; });
         // requests silent for 15+ minutes were cut off (Ctrl+C, closed window) and will never finish
         const stale = Date.now() / 1000 - 900;
         groups.forEach(g => { if (g.state === 'working' && g.last < stale) settle(g, 'stopped', g.last); });
@@ -568,7 +616,13 @@
       if (d.events.length) applyFilter();
       $('live').className = 'dot live';
       $('live').title = 'Connected to the viewer';
+      if (offline) {                                   // back online: put the real status back
+        offline = false;
+        $('now').textContent = nowText || 'Waiting for activity';
+        $('now').className = nowText && !nowIdle ? '' : 'idle';
+      }
     } catch (err) {
+      offline = true;
       $('live').className = 'dot';
       $('live').title = 'Not connected to the viewer';
       $('now').textContent = 'Viewer offline. Start viewer.py again to reconnect.';
@@ -580,6 +634,7 @@
     feed.innerHTML = ''; next = 0; queue.length = 0; groups.length = 0;
     for (const k in rows) delete rows[k];
     for (const k in openGroup) delete openGroup[k];
+    for (const k in days) delete days[k];
     for (const k in counts) { counts[k] = 0; setCount(k); }
     $('empty').hidden = false;
     $('nomatch').hidden = true;
@@ -890,8 +945,15 @@
   };
 
   place('lounge', false);
-  poll(); setInterval(poll, 1000);
-  pollChat(); setInterval(pollChat, 1000);
+  // never start a poll while the last one is still waiting, or a slow viewer gets every event twice
+  const oneAtATime = fn => { let busy = false; return async () => {
+    if (busy) return;
+    busy = true;
+    try { await fn(); } finally { busy = false; }
+  }; };
+  const pollLog = oneAtATime(poll), pollMsgs = oneAtATime(pollChat);
+  pollLog(); setInterval(pollLog, 1000);
+  pollMsgs(); setInterval(pollMsgs, 1000);
 </script>
 
 <!-- ---------- 3D office (Three.js). If it can't load, the 2D rooms above stay. ---------- -->
@@ -1114,7 +1176,8 @@
   }, undefined, () => {});
 
   // ---------- state & movement ----------
-  let current = state.current, mode = 'idle', walk = null, yaw = 0, cols = 0, resetDir = false;
+  let current = state.current, mode = 'idle', walk = null, yaw = 0, cols = 0, resetDir = false, userMoved = false;
+  controls.addEventListener('start', () => { userMoved = true; });
   const faceFor = id => id === 'lounge' ? 0 : -1.2;
   function spot(id) {
     const s = SPOT[id] || SPOT.default;
@@ -1187,14 +1250,20 @@
       walk = null;
       claude.position.copy(spot(current));
     }
-    // pull the camera back until the whole floor fits
-    const elev = Math.atan2(1.15, 1), vf = THREE.MathUtils.degToRad(camera.fov);
-    const hf = 2 * Math.atan(Math.tan(vf / 2) * camera.aspect);
-    const halfW = c * step / 2, halfD = (rows * step * Math.sin(elev) + 2.5 * Math.cos(elev)) / 2;
-    const dist = Math.max(halfW / Math.tan(hf / 2), halfD / Math.tan(vf / 2)) * 1.15;
+    // Until the user rotates the view, tilt the camera down (49° up to 64°) as the box gets taller
+    // than the floor, so the floor fills the height instead of leaving empty bands above and below.
+    const projH = e => rows * step * Math.sin(e) + 2.5 * Math.cos(e);
+    let auto = Math.atan2(1.15, 1);
+    while (auto < THREE.MathUtils.degToRad(64) && projH(auto) / (c * step) < h / w) auto += 0.01;
     const dir = camera.position.clone().sub(controls.target);
-    if (changed || resetDir || dir.lengthSq() < 1e-6) dir.set(0, 1.15, 1);
+    if (changed || resetDir || !userMoved || dir.lengthSq() < 1e-6) dir.set(0, Math.sin(auto), Math.cos(auto));
+    if (resetDir) userMoved = false;
     resetDir = false;
+    // pull the camera back until the whole floor fits
+    const elev = Math.asin(Math.min(1, Math.abs(dir.y) / dir.length())), vf = THREE.MathUtils.degToRad(camera.fov);
+    const hf = 2 * Math.atan(Math.tan(vf / 2) * camera.aspect);
+    const halfW = c * step / 2, halfD = projH(elev) / 2;
+    const dist = Math.max(halfW / Math.tan(hf / 2), halfD / Math.tan(vf / 2)) * 1.15;
     camera.position.copy(controls.target).add(dir.normalize().multiplyScalar(dist));
     controls.minDistance = dist * 0.35;
     controls.maxDistance = dist * 1.6;
