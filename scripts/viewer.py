@@ -14,7 +14,7 @@ import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from datetime import datetime
-from urllib.parse import urlparse, parse_qs
+from urllib.parse import urlparse, parse_qs, unquote
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PLUGIN_ROOT = os.path.normpath(os.path.join(HERE, ".."))
@@ -25,6 +25,12 @@ MODES = {"default", "acceptEdits", "auto", "plan"}
 # Claude Code saves each session as ~/.claude/projects/<folder, non-alphanumerics as "-">/<id>.jsonl
 PROJECTS_DIR = os.path.join(os.path.expanduser("~"), ".claude", "projects")
 SESSION_ID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+# Images dropped on the page are saved here as image-<n>.<ext>, and Claude is given read access
+IMAGES_DIR = os.path.join(os.path.expanduser("~"), ".claude", "activity-feed", "images")
+MAX_IMAGE = 20 * 1024 * 1024
+IMAGE_FILE = re.compile(r"^image-(\d+)\.(png|jpg|gif|webp)$")
+# "[Image 3: name.png]" in a prompt; no "#", so it never matches Claude Code's own "[Image #1]"
+IMAGE_LABEL = re.compile(r"\[Image (\d+)(?::[^\]\n]*)?\]")
 
 chat = []  # messages for the page's chat panel: {ts, role, text}
 run = {"proc": None, "session": None, "stopped": False, "cwd": os.getcwd()}
@@ -108,11 +114,70 @@ def log_finish(session, stopped):
         pass
 
 
+def image_kind(data):
+    """File extension from the image's first bytes, or None if it isn't a supported image."""
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "png"
+    if data.startswith(b"\xff\xd8\xff"):
+        return "jpg"
+    if data[:6] in (b"GIF87a", b"GIF89a"):
+        return "gif"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "webp"
+    return None
+
+
+def image_path(n):
+    try:
+        names = os.listdir(IMAGES_DIR)
+    except OSError:
+        return None
+    for name in names:
+        m = IMAGE_FILE.match(name)
+        if m and int(m.group(1)) == n:
+            return os.path.join(IMAGES_DIR, name)
+    return None
+
+
+def save_image(data, filename):
+    kind = image_kind(data)
+    if not kind:
+        return None, "That file isn't a PNG, JPEG, GIF or WebP image."
+    with lock:
+        os.makedirs(IMAGES_DIR, exist_ok=True)
+        taken = [int(m.group(1)) for m in map(IMAGE_FILE.match, os.listdir(IMAGES_DIR)) if m]
+        n = max(taken, default=0) + 1
+        path = os.path.join(IMAGES_DIR, f"image-{n}.{kind}")
+        with open(path, "wb") as f:
+            f.write(data)
+    # keep the label readable: the original name without brackets or newlines, shortened
+    name = re.sub(r"[\[\]\r\n]", "", os.path.basename(filename or "")).strip() or f"image-{n}.{kind}"
+    if len(name) > 40:
+        name = name[:28] + "…" + name[-11:]
+    return {"n": n, "label": f"[Image {n}: {name}]", "url": f"/image/{n}", "path": path}, None
+
+
+def with_image_paths(prompt):
+    """Tell Claude where each image the prompt mentions is saved, so it can open it."""
+    lines, seen = [], set()
+    for m in IMAGE_LABEL.finditer(prompt):
+        n = int(m.group(1))
+        path = image_path(n)
+        if path and n not in seen:
+            seen.add(n)
+            lines.append(f"[Image {n}] is the file {path}")
+    if not lines:
+        return prompt
+    return prompt + "\n\n(Images I referenced. Open each with the Read tool:\n" + "\n".join(lines) + ")"
+
+
 def start_claude(prompt, mode):
     exe = shutil.which("claude")
     if not exe:
         return "Couldn't find the claude command on PATH."
-    cmd = [exe, "-p", "--output-format", "stream-json", "--verbose", "--plugin-dir", PLUGIN_ROOT]
+    cmd = [exe, "-p", "--output-format", "stream-json", "--verbose", "--plugin-dir", PLUGIN_ROOT,
+           "--add-dir", IMAGES_DIR]
+    os.makedirs(IMAGES_DIR, exist_ok=True)
     if mode != "default":
         cmd += ["--permission-mode", mode]
     with lock:
@@ -131,7 +196,7 @@ def start_claude(prompt, mode):
             return f"Couldn't start claude: {e}"
         run["proc"], run["stopped"] = proc, False
         chat.append({"ts": time.time(), "role": "you", "text": prompt})
-    threading.Thread(target=read_claude, args=(proc, prompt), daemon=True).start()
+    threading.Thread(target=read_claude, args=(proc, with_image_paths(prompt)), daemon=True).start()
     return None
 
 
@@ -450,6 +515,13 @@ class Handler(BaseHTTPRequestHandler):
         elif url.path == "/clawd.stl" and os.path.exists(MASCOT):
             with open(MASCOT, "rb") as f:
                 self.send(200, f.read(), "model/stl")
+        elif url.path.startswith("/image/") and url.path[7:].isdigit():
+            path = image_path(int(url.path[7:]))
+            if not path:
+                return self.send(404, b"not found", "text/plain")
+            ext = path.rsplit(".", 1)[1]
+            with open(path, "rb") as f:
+                self.send(200, f.read(), "image/jpeg" if ext == "jpg" else "image/" + ext)
         elif url.path == "/events":
             events, total = read_events(since_param(url))
             body = json.dumps({"events": events, "next": total}).encode()
@@ -478,6 +550,15 @@ class Handler(BaseHTTPRequestHandler):
         if not self.is_local(True):
             return self.send(403, b"forbidden", "text/plain")
         url = urlparse(self.path)
+        if url.path == "/image":  # raw image bytes, the original file name in X-Filename
+            try:
+                size = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                size = 0
+            if not 0 < size <= MAX_IMAGE:
+                return self.send(413, b'{"error": "Images can be up to 20 MB."}', "application/json")
+            image, err = save_image(self.rfile.read(size), unquote(self.headers.get("X-Filename", "")))
+            return self.send(400 if err else 200, json.dumps(image or {"error": err}).encode(), "application/json")
         try:
             body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
         except ValueError:

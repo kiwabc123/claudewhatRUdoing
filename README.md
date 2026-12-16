@@ -4,20 +4,25 @@ Shows every action Claude takes (each tool call, your prompts and when Claude fi
 
 ## Install
 
-1. Unzip this folder anywhere, e.g. `~/claude-plugins/activity-feed`.
+1. Clone or unzip this repo anywhere, e.g. `~/claude-plugins/activity-feed` (the examples below use that path; swap in yours).
 2. Start Claude Code with the plugin loaded:
 
    ```
    claude --plugin-dir ~/claude-plugins/activity-feed
    ```
 
-3. In a second terminal, start the viewer:
+3. Start the viewer with one of the launchers in the repo folder:
 
-   ```
-   python3 ~/claude-plugins/activity-feed/scripts/viewer.py
-   ```
+   - **Windows:** double-click `office.cmd`, or drag a project folder onto it so Claude works in that folder. From a terminal: `office.cmd C:\path\to\project`.
+   - **macOS, Linux, Git Bash:** `./office.sh` (Claude works in the current folder) or `./office.sh ~/my-project`.
+
+   Both pass extra options through, e.g. `--port 8766`. Without a launcher: `python3 scripts/viewer.py --cwd ~/my-project`.
 
    It opens http://localhost:8765. Put it beside your Claude window.
+
+## Show Claude an image
+
+Drop images on the chat panel, paste a screenshot into the message box, or use **Choose images** (PNG, JPEG, GIF or WebP, up to 20 MB). Each image gets a label like `[Image 3: login-error.png]` with a **Copy** button: paste the label into your message wherever you mean that image. Pasting a screenshot puts its label in for you. When you send, the viewer tells Claude where each labeled image is saved so it can open it. Images are kept in `~/.claude/activity-feed/images`, so labels still work in later messages and resumed chats.
 
 ## 3D office
 
