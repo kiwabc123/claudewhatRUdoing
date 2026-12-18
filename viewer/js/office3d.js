@@ -152,14 +152,16 @@ const PROPS = {
     box(0.7, 0.6, 0.7, '#c49a6c', -1.3, F, 0.5, g);
   },
   lounge(g) {
+    // a two-seater: Claude on the left seat, Codex on the right (see SPOT and SPOT_BY)
     const c = '#5b7fa6';
-    box(2.2, 0.4, 0.9, c, -0.3, F, -1.4, g);
-    box(2.2, 0.55, 0.25, c, -0.3, F + 0.4, -1.72, g);
-    for (const x of [-1.3, 0.7]) box(0.25, 0.3, 0.9, c, x, F + 0.4, -1.4, g);
+    box(2.8, 0.4, 0.9, c, -0.4, F, -1.4, g);                             // seat
+    box(2.8, 0.55, 0.25, c, -0.4, F + 0.4, -1.72, g);                    // back
+    for (const x of [-1.675, 0.875]) box(0.25, 0.3, 0.9, c, x, F + 0.4, -1.4, g);   // arms
+    box(0.04, 0.12, 0.7, '#4d6d90', -0.4, F + 0.4, -1.3, g);             // seam between the cushions
     box(1.2, 0.4, 0.55, '#7d5236', -0.3, F, -0.15, g);
     cyl(0.07, 0.13, '#fff', -0.05, F + 0.4, -0.15, g);
-    cyl(0.22, 0.4, '#b5653d', 1.4, F, -1.5, g, 0.17);
-    add(new THREE.Mesh(new THREE.IcosahedronGeometry(0.45, 1), mat('#4f8a4b', { flatShading:true })), 1.4, F + 0.85, -1.5, g);
+    cyl(0.22, 0.4, '#b5653d', 1.5, F, -1.5, g, 0.17);
+    add(new THREE.Mesh(new THREE.IcosahedronGeometry(0.45, 1), mat('#4f8a4b', { flatShading:true })), 1.5, F + 0.85, -1.5, g);
     // TV on the left wall above a low media console, screen facing into the room
     box(0.4, 0.35, 1.3, '#6b4630', -1.65, F, 0.55, g);                   // media console
     box(0.41, 0.02, 1.2, '#4a3020', -1.645, F + 0.16, 0.55, g);          // shelf line on its front
@@ -169,8 +171,8 @@ const PROPS = {
     tv = box(0.01, 0.56, 1.02, '', -1.775, F + 0.59, 0.55, g, glow('#3b6fb6', 0.15));   // screen
   },
 };
-// where Claude stands in each room (lounge: on the sofa)
-const SPOT = { lounge:[-0.3, 0.38, -1.25], default:[1.1, 0, 0.6] };
+// where Claude stands in each room (lounge: on the sofa's left seat)
+const SPOT = { lounge:[-0.95, 0.38, -1.25], default:[1.1, 0, 0.6] };
 
 // ---------- build rooms ----------
 const FLOOR = { desk:'#f3d9c4', search:'#d9e4f2', library:'#e8dcc8', coding:'#d6ebdc', terminal:'#d9d9e3',
@@ -298,10 +300,11 @@ let cols = 0, resetDir = false, userMoved = false;
 controls.addEventListener('start', () => { userMoved = true; });
 const faceFor = id => id === 'lounge' ? 0 : -1.2;
 // Codex stands beside Claude so they don't overlap when they share a room
-// (in the lounge: by the plant, since the sofa only fits one)
-const SPOT_BY = { codex:{ lounge:[1.1, 0, -0.45], default:[-0.05, 0, 0.85] } };
+// (in the lounge: on the sofa's right seat)
+const SPOT_BY = { codex:{ lounge:[0.2, 0.38, -1.25], default:[-0.05, 0, 0.85] } };
+const spotOf = (a, id) => { const spots = SPOT_BY[a] || SPOT; return spots[id] || spots.default; };
 function spot(a, id) {
-  const spots = SPOT_BY[a] || SPOT, s = spots[id] || spots.default;
+  const s = spotOf(a, id);
   return new THREE.Vector3(s[0], F + s[1], s[2]).add(groups[id].position);
 }
 // Walking route: rooms are open at the front and right, so Claude backs out through its doorway,
@@ -309,7 +312,10 @@ function spot(a, id) {
 // and enters the target room the same way.
 const SPEED = 4, DOOR = [1.1, 1.5], VIA = { lounge:[[0.7, -0.7]] };   // VIA: steer round the coffee table
 const at = (id, x, z) => new THREE.Vector3(x, F, z).add(groups[id].position);
-const approach = (who, id) => [at(id, ...DOOR), ...(VIA[id] || []).map(([x, z]) => at(id, x, z)), spot(who, id)];
+// SEAT_FRONT: walk along the front of the sofa to your own seat, so you never cut through the other one's
+const SEAT_FRONT = { lounge:-0.7 };
+const approach = (who, id) => [at(id, ...DOOR), ...(VIA[id] || []).map(([x, z]) => at(id, x, z)),
+  ...(id in SEAT_FRONT ? [at(id, spotOf(who, id)[0], SEAT_FRONT[id])] : []), spot(who, id)];
 function route(who, from, to) {
   const step = ROOM + GAP, a = groups[from].position, b = groups[to].position;
   const front = p => p.z + ROOM / 2 + GAP / 2;
