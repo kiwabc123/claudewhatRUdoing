@@ -103,6 +103,7 @@ class Session:
         self.calls = {}    # call_id -> {kind, emitted, closed, item}
         self.cells = {}    # cell id -> call_id of the exec script that owns it
         self.order = []    # open call ids, oldest first
+        self.awaiting = []  # closed by their output before their item_completed came, oldest first
 
     def base(self, stamp, **kw):
         e = {"ts": ts_of(stamp), "session": self.id, "agent": "codex", "source": "codex"}
@@ -205,6 +206,8 @@ class Session:
         if cid in self.order:
             self.order.remove(cid)
         if call["emitted"] and not call["item"]:
+            # its item_completed may still come; on_item matches it here instead of showing it twice
+            self.awaiting = (self.awaiting + [cid])[-20:]
             e = self.base(stamp, event="PostToolUse", status="failed" if failed else "done", id=cid)
             if failed:
                 e["error"] = clip(error, 1500)
@@ -219,17 +222,21 @@ class Session:
         t = it.get("type")
         if t == "UserMessage":
             text = " ".join(c.get("text", "") for c in it.get("content") or [] if isinstance(c, dict))
+            self.awaiting = []   # a new turn: earlier calls won't get their items now
             yield self.base(stamp, event="UserPromptSubmit", status="prompt", detail=short(text))
             return
         done = self.item_event(it, stamp)
         if not done:
             return
         kind = done.pop("_kind")
-        # finish the running action this belongs to: the oldest open script of the same kind
-        cid = next((c for c in self.order if self.calls[c]["kind"] == kind
+        # the action this belongs to: the oldest script of the same kind with no item yet,
+        # first among those already closed by their output, then among the open ones
+        cid = next((c for c in self.awaiting + self.order if self.calls[c]["kind"] == kind
                     and self.calls[c]["emitted"] and not self.calls[c]["item"]), None)
         if cid:
             self.calls[cid]["item"] = True
+            if cid in self.awaiting:
+                self.awaiting.remove(cid)
             done["id"] = cid
             yield done
         else:   # no running action to finish: show it as a quick start-and-finish
@@ -338,10 +345,12 @@ class Watcher:
             if path not in offsets:
                 # a session started since the watcher last ran is read from the start;
                 # older ones from their end, so old history isn't replayed
-                created = getattr(st, "st_birthtime", st.st_ctime)
+                created = self.created_at(path, st)
                 offsets[path] = 0 if created >= self.since - 5 else st.st_size
-                if offsets[path]:
-                    self.sessions[path] = self.prime(path)
+            if offsets[path] and path not in self.sessions:
+                # joined mid-way (new to us, or its offset came from the saved state):
+                # read its first line so its events still get the session's folder
+                self.sessions[path] = self.prime(path)
             if st.st_size <= offsets[path]:
                 continue
             sess = self.sessions.setdefault(path, Session(path))
@@ -361,6 +370,26 @@ class Watcher:
                 for e in events:
                     f.write(json.dumps(e, ensure_ascii=False) + "\n")
         return events
+
+    @staticmethod
+    def created_at(path, st):
+        """When a rollout file was created. st_ctime is creation time only on Windows;
+        on Linux it changes with every append, so use the session_meta timestamp there."""
+        if getattr(st, "st_birthtime", None):
+            return st.st_birthtime
+        if os.name == "nt":
+            return st.st_ctime
+        try:
+            with open(path, "rb") as f:
+                first = json.loads(f.readline().decode("utf-8", "replace"))
+            if isinstance(first, dict) and first.get("type") == "session_meta":
+                p = first.get("payload") if isinstance(first.get("payload"), dict) else {}
+                stamp = p.get("timestamp") or first.get("timestamp")
+                if isinstance(stamp, str):
+                    return datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp()
+        except (OSError, ValueError):
+            pass
+        return 0   # unknown: treat it as old and read from its end, never replay it
 
     def prime(self, path):
         """A session joined mid-way: read just its first line for the folder."""

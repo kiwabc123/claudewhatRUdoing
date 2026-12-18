@@ -10,6 +10,22 @@ import time
 import uuid
 from datetime import datetime
 
+from log_event import LOG_FILE
+
+
+def log_stop(session, stopped):
+    """A killed Codex never writes task_complete to its rollout, so codex_watcher never
+    ends the turn; log the Stop ourselves so the office stops showing Codex at work."""
+    entry = {"ts": time.time(), "session": session[:8], "agent": "codex", "source": "codex",
+             "event": "Stop", "tool": "", "id": "", "status": "finished", "stopped": stopped,
+             "detail": "Stopped from the page" if stopped else "Codex ended without finishing"}
+    try:
+        os.makedirs(os.path.dirname(LOG_FILE), exist_ok=True)
+        with open(LOG_FILE, "a", encoding="utf-8") as f:
+            f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    except OSError:
+        pass
+
 
 def records(path):
     try:
@@ -106,7 +122,7 @@ class CodexChat:
         if not prompt:
             return "Type something first."
         if mode == "auto":
-            cmd = [exe, "exec", "--approve-for-me"]
+            cmd = [exe, "exec", "--full-auto"]   # workspace-write sandbox, approves on its own
         else:
             sandbox = "workspace-write" if mode == "acceptEdits" else "read-only"
             cmd = [exe, "-a", "never", "exec", "-s", sandbox]
@@ -133,7 +149,7 @@ class CodexChat:
         threading.Thread(target=self.read, args=(proc, prompt), daemon=True).start()
 
     def read(self, proc, prompt):
-        error, replied = "", False
+        error, replied, turn_done = "", False, False
         # Read Codex's output in its own thread: a server Codex starts (e.g. another viewer.py)
         # can inherit this pipe and keep it open after Codex exits, so EOF may never come.
         lines = queue.Queue()
@@ -179,7 +195,7 @@ class CodexChat:
                     elif kind in ("error", "turn.failed"):
                         error = event.get("message") or (event.get("error") or {}).get("message") or "Turn failed."
                     elif kind == "turn.completed":
-                        error = ""
+                        error, turn_done = "", True
                 if kind in ("turn.completed", "turn.failed"):
                     break   # the turn is over, whether or not the pipe closes
         except (OSError, ValueError, KeyError, AttributeError) as exc:
@@ -191,13 +207,19 @@ class CodexChat:
                 subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True) \
                     if os.name == "nt" else proc.kill()
                 code = proc.wait()
+            # a turn that completed with a reply is a success, even if the process lingered
+            # and the kill above gave it a non-zero exit code
+            ok = turn_done and replied and not error
             with self.lock:
                 if self.stopped:
                     self.messages.append(dict(ts=time.time(), role="note", text="Codex stopped."))
-                elif code or error or not replied:
+                elif not ok and (code or error or not replied):
                     self.messages.append(dict(ts=time.time(), role="error",
                                               text=error or f"Codex returned no final answer (exit {code})."))
+                session, stopped = self.session, self.stopped
                 self.proc = None
+            if session and (stopped or not turn_done):
+                log_stop(session, stopped)
 
     def stop(self, kill):
         with self.lock:

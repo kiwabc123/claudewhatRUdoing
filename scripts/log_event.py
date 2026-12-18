@@ -121,6 +121,11 @@ def main():
     data = json.loads(sys.stdin.buffer.read().decode("utf-8", errors="replace"))
     event = data.get("hook_event_name", "")
     tool = data.get("tool_name", "")
+    # a tool call that errored or was denied: log it as a failed PostToolUse,
+    # so the page closes its "Running" row the same way
+    failure = event == "PostToolUseFailure"
+    if failure:
+        event = "PostToolUse"
     entry = {
         "ts": time.time(),
         "session": str(data.get("session_id", ""))[:8],
@@ -139,6 +144,10 @@ def main():
             info = tool_info(tool, data.get("tool_input"), data)
             if info:
                 entry["info"] = info
+        elif failure:
+            entry["status"] = "failed"
+            entry["error"] = clip(error_text(data.get("error")) or error_text(data.get("tool_response"))
+                                  or ("Interrupted" if data.get("is_interrupt") else "Failed"), 1500)
         elif failed(data.get("tool_response")):
             entry["status"] = "failed"
             entry["error"] = clip(error_text(data.get("tool_response")), 1500)

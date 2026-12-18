@@ -9,6 +9,9 @@
     "PostToolUse": [
       { "matcher": "*", "hooks": [ { "type": "command", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/log_event.py\"", "timeout": 15 } ] }
     ],
+    "PostToolUseFailure": [
+      { "matcher": "*", "hooks": [ { "type": "command", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/log_event.py\"", "timeout": 15 } ] }
+    ],
     "Stop": [
       { "hooks": [ { "type": "command", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/log_event.py\"", "timeout": 15 } ] }
     ]

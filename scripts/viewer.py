@@ -42,8 +42,11 @@ lock = threading.Lock()
 def read_events(since):
     if not os.path.exists(LOG_FILE):
         return [], 0
-    with open(LOG_FILE, encoding="utf-8") as f:
-        lines = f.readlines()
+    with open(LOG_FILE, "rb") as f:
+        data = f.read()
+    # only whole lines: a last line without "\n" is still being written, and is read next poll
+    data = data[:data.rfind(b"\n") + 1]
+    lines = data.decode("utf-8", "replace").split("\n")[:-1]
     events = []
     for line in lines[since:]:
         try:
@@ -66,42 +69,60 @@ def read_claude(proc, prompt):
     except OSError:
         pass
     got_result, other = False, []
-    for line in proc.stdout:
+    try:
+        for line in proc.stdout:
+            try:
+                msg = json.loads(line)
+            except ValueError:
+                if line.strip():
+                    other.append(line.strip())
+                continue
+            if not isinstance(msg, dict):
+                continue
+            try:
+                got_result = handle_claude_message(msg) or got_result
+            except Exception as exc:  # one odd message mustn't end the chat
+                other.append(f"Couldn't read a message from Claude: {exc!r}")
+    except (OSError, ValueError) as exc:
+        other.append(f"Lost Claude's output: {exc}")
+    finally:
         try:
-            msg = json.loads(line)
-        except ValueError:
-            if line.strip():
-                other.append(line.strip())
-            continue
-        if not isinstance(msg, dict):
-            continue
-        if msg.get("session_id"):
-            run["session"] = msg["session_id"]
-        kind = msg.get("type")
-        if kind == "system" and msg.get("subtype") == "init":
-            skills_cache[run["cwd"]] = describe_commands(msg)
-        elif kind == "assistant" and not msg.get("parent_tool_use_id"):
-            for block in (msg.get("message") or {}).get("content") or []:
-                if block.get("type") == "text" and block.get("text", "").strip():
-                    say("claude", block["text"].strip())
-        elif kind == "result":
-            got_result = True
-            if msg.get("is_error"):
-                say("error", msg.get("result") or msg.get("subtype") or "Claude stopped with an error")
-            denied = sorted({d.get("tool_name", "?") for d in msg.get("permission_denials") or []})
-            if denied:
-                say("note", "Skipped because they need your approval: " + ", ".join(denied)
-                    + ". Pick a mode that allows them and ask again.")
-    code = proc.wait()
-    if run["session"]:
-        # A killed run never sends Claude's Stop hook; log one so the page stops showing "Working"
-        log_finish(run["session"], run["stopped"])
-    if run["stopped"]:
-        say("note", "Stopped.")
-    elif not got_result:
-        say("error", "\n".join(other[-10:]) or f"claude exited with code {code}")
-    with lock:
-        run["proc"] = None
+            code = proc.wait()
+            if run["session"]:
+                # A killed run never sends Claude's Stop hook; log one so the page stops showing "Working"
+                log_finish(run["session"], run["stopped"])
+            if run["stopped"]:
+                say("note", "Stopped.")
+            elif not got_result:
+                say("error", "\n".join(other[-10:]) or f"claude exited with code {code}")
+        finally:
+            with lock:
+                run["proc"] = None
+
+
+def handle_claude_message(msg):
+    """Act on one stream-json message. Returns True for the final result message."""
+    if isinstance(msg.get("session_id"), str) and msg["session_id"]:
+        run["session"] = msg["session_id"]
+    kind = msg.get("type")
+    if kind == "system" and msg.get("subtype") == "init":
+        skills_cache[run["cwd"]] = describe_commands(msg)
+    elif kind == "assistant" and not msg.get("parent_tool_use_id"):
+        content = (msg.get("message") or {}).get("content") or []
+        for block in content if isinstance(content, list) else []:
+            text = block.get("text") if isinstance(block, dict) and block.get("type") == "text" else None
+            if isinstance(text, str) and text.strip():
+                say("claude", text.strip())
+    elif kind == "result":
+        if msg.get("is_error"):
+            say("error", str(msg.get("result") or msg.get("subtype") or "Claude stopped with an error"))
+        denied = sorted({str(d.get("tool_name", "?")) for d in msg.get("permission_denials") or []
+                         if isinstance(d, dict)})
+        if denied:
+            say("note", "Skipped because they need your approval: " + ", ".join(denied)
+                + ". Pick a mode that allows them and ask again.")
+        return True
+    return False
 
 
 def log_finish(session, stopped):
@@ -269,11 +290,15 @@ def command_file(name, cwd, plugins):
 
 def describe_commands(init):
     """Skills and custom commands from Claude's start-up message, with their descriptions."""
+    def names(key):
+        value = init.get(key) or []
+        return [n for n in value if isinstance(n, str)] if isinstance(value, list) else []
+
     plugins = {p.get("name"): p.get("path") for p in init.get("plugins") or [] if isinstance(p, dict)}
-    cwd = init.get("cwd") or run["cwd"]
-    skills = list(init.get("skills") or [])
-    terminal_only = set(init.get("terminal_slash_commands") or [])
-    others = [c for c in init.get("slash_commands") or [] if c not in skills and c not in terminal_only]
+    cwd = init.get("cwd") if isinstance(init.get("cwd"), str) and init.get("cwd") else run["cwd"]
+    skills = names("skills")
+    terminal_only = set(names("terminal_slash_commands"))
+    others = [c for c in names("slash_commands") if c not in skills and c not in terminal_only]
     out = []
     for name in skills + others:
         path = command_file(name, cwd, plugins)
