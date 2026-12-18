@@ -1,18 +1,35 @@
 // The "/" menu: pick a skill or command while typing. Also sends the message on Enter.
 import { $ } from './util.js';
-import { isCodex } from './agent.js';
+import { isCodex, chatApi } from './agent.js';
 import { lastCwd } from './chat.js';
 
 const menu = $('cmdmenu'), promptEl = $('prompt'), askForm = $('ask');
 let skills = null, skillsCwd = '', matches = [], active = 0, skillsTimer = 0;
 
-async function loadSkills() {
+let generation = 0, loading = false, failed = false;
+
+async function loadSkills(id) {
+  loading = true;
   try {
-    const d = await (await fetch('/skills')).json();
+    const response = await fetch(chatApi + '/skills', { cache:'no-store' });
+    if (!response.ok) throw new Error('Skill lookup failed');
+    const d = await response.json();
+    if (id !== generation) return;
+    if (!d.ready) {
+      skillsTimer = setTimeout(() => loadSkills(id), 1500);
+      return;
+    }
+    if (lastCwd && d.cwd !== lastCwd) throw new Error('Folder changed');
     skillsCwd = d.cwd;
-    skills = d.ready ? d.skills : null;
-    if (!d.ready) { clearTimeout(skillsTimer); skillsTimer = setTimeout(() => { loadSkills().then(updateMenu); }, 1500); }
-  } catch (err) { skills = null; }
+    skills = d.skills;
+  } catch {
+    if (id !== generation) return;
+    failed = true;
+    skillsCwd = lastCwd;
+    skills = [];
+  }
+  loading = false;
+  updateMenu();
 }
 
 function menuQuery() {
@@ -21,6 +38,11 @@ function menuQuery() {
 }
 
 export function closeMenu() {
+  generation++;
+  clearTimeout(skillsTimer);
+  loading = failed = false;
+  skills = null;
+  matches = [];
   menu.hidden = true;
   promptEl.setAttribute('aria-expanded', 'false');
   promptEl.removeAttribute('aria-activedescendant');
@@ -40,7 +62,7 @@ function renderMenu(note) {
     li.setAttribute('role', 'option');
     li.setAttribute('aria-selected', String(i === active));
     li.innerHTML = '<span class="cmd"></span><span class="desc"></span>';
-    li.querySelector('.cmd').textContent = '/' + s.name;
+    li.querySelector('.cmd').textContent = (isCodex && !s.mode ? '$' : '/') + s.name;
     li.querySelector('.desc').textContent = s.description;
     li.title = s.description;
     li.addEventListener('mousedown', ev => { ev.preventDefault(); pickCommand(i); });
@@ -64,10 +86,13 @@ function updateMenu() {
   const q = menuQuery();
   if (q === null) return closeMenu();
   const moved = lastCwd && skillsCwd !== lastCwd;   // switched folders since the list was loaded
-  if (!isCodex && (!skills || moved)) {
+  if (!skills || moved) {
     matches = [];
     renderMenu('Loading your skills…');
-    if (!skillsTimer || moved) loadSkills().then(() => { if (skills && skillsCwd === (lastCwd || skillsCwd)) updateMenu(); });
+    if (!loading) {
+      failed = false;
+      loadSkills(++generation);
+    }
     return;
   }
   // names that start with the query first, then names or descriptions that contain it
@@ -77,21 +102,23 @@ function updateMenu() {
   const commands = isCodex ? [
     { name:'plan', mode:'plan', description:'Switch to Plan only' },
     { name:'read-only', mode:'default', description:'Switch to Read only' },
+    ...skills,
   ] : skills;
   matches = commands.filter(s => score(s) < 3).sort((a, b) => score(a) - score(b));
   active = Math.min(active, Math.max(0, matches.length - 1));
-  renderMenu(matches.length ? '' : `No skill or command matches /${q}`);
+  renderMenu(failed ? 'Could not load skills. Reopen / to retry.' :
+    matches.length ? '' : `No skill or command matches /${q}`);
 }
 
 function pickCommand(i) {
   const s = matches[i];
   if (!s) return;
-  if (isCodex) {
+  if (isCodex && s.mode) {
     $('mode').value = s.mode;
     $('mode').dispatchEvent(new Event('change'));
     promptEl.value = '';
   } else {
-    promptEl.value = '/' + s.name + ' ';
+    promptEl.value = (isCodex ? '$' : '/') + s.name + ' ';
   }
   closeMenu();
   promptEl.focus();
@@ -102,6 +129,7 @@ promptEl.addEventListener('blur', () => setTimeout(closeMenu, 100));
 
 promptEl.addEventListener('keydown', ev => {
   if (!menu.hidden && !ev.isComposing) {
+    if (loading && ev.key === 'Enter') { ev.preventDefault(); return; }
     if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
       ev.preventDefault();
       if (matches.length) {

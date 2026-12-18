@@ -13,6 +13,7 @@ import threading
 import time
 import webbrowser
 import codex_chat
+from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from datetime import datetime
 from urllib.parse import urlparse, parse_qs, unquote
@@ -249,10 +250,10 @@ USEFUL_BUILTINS = {"init": "Create a CLAUDE.md file that documents this project"
                    "security-review": "Review the pending changes on this branch for security issues"}
 
 
-def frontmatter_description(path):
-    """The `description:` field from a SKILL.md or command file's front matter."""
+def frontmatter_field(path, field="description"):
+    """Read one short field from a skill or command file."""
     try:
-        with open(path, encoding="utf-8", errors="replace") as f:
+        with open(path, encoding="utf-8-sig", errors="replace") as f:
             lines = f.read(16384).split("\n")
     except OSError:
         return ""
@@ -261,8 +262,8 @@ def frontmatter_description(path):
     for i, line in enumerate(lines[1:], 1):
         if line.strip() == "---":
             break
-        if line.startswith("description:"):
-            value = line[len("description:"):].strip()
+        if line.startswith(field + ":"):
+            value = line[len(field) + 1:].strip()
             if value in ("", ">", "|", ">-", "|-"):  # folded over the following indented lines
                 more = []
                 for nxt in lines[i + 1:]:
@@ -306,9 +307,35 @@ def describe_commands(init):
     for name in skills + others:
         path = command_file(name, cwd, plugins)
         if name in skills or path or name in USEFUL_BUILTINS:
-            desc = frontmatter_description(path) if path else USEFUL_BUILTINS.get(name, "")
+            desc = frontmatter_field(path) if path else USEFUL_BUILTINS.get(name, "")
             out.append({"name": name, "description": desc})
     return out
+
+
+def codex_skills(cwd):
+    """Prefer the nearest project skill when names overlap."""
+    project = Path(cwd).absolute()
+    roots = []
+    for folder in (project, *project.parents):
+        roots.append(folder / ".agents" / "skills")
+        if (folder / ".git").exists():
+            break
+    home = Path.home()
+    local = Path(os.environ.get("CODEX_HOME") or home / ".codex") / "skills"
+    roots.extend([home / ".agents" / "skills", local, local / ".system"])
+    found = {}
+    for root in dict.fromkeys(roots):
+        try:
+            files = sorted(root.glob("*/SKILL.md"))
+        except OSError:
+            continue
+        for path in files:
+            if not path.is_file():
+                continue
+            name = frontmatter_field(path, "name")
+            if re.fullmatch(r"[\w.-]+", name) and name not in found:
+                found[name] = dict(name=name, description=frontmatter_field(path))
+    return list(found.values())
 
 
 def probe_skills(cwd):
@@ -562,6 +589,10 @@ class Handler(BaseHTTPRequestHandler):
             events, total = read_events(since_param(url))
             body = json.dumps({"events": events, "next": total}).encode()
             self.send(200, body, "application/json")
+        elif url.path == "/codex/skills":
+            cwd = codex.cwd
+            data = dict(cwd=cwd, ready=True, skills=codex_skills(cwd))
+            self.send(200, json.dumps(data).encode(), "application/json")
         elif url.path == "/codex/chat":
             data = codex.snapshot(since_param(url))
             self.send(200, json.dumps(data).encode(), "application/json")
@@ -640,6 +671,12 @@ class Handler(BaseHTTPRequestHandler):
         self.send(409 if err else 200, json.dumps({"error": err}).encode(), "application/json")
 
 
+class ViewerServer(ThreadingHTTPServer):
+    # On Windows SO_REUSEADDR lets multiple viewers serve the same port,
+    # leaving browsers connected to stale handlers after an update.
+    allow_reuse_address = os.name != "nt"
+
+
 def main():
     global codex
     ap = argparse.ArgumentParser()
@@ -650,7 +687,7 @@ def main():
     args = ap.parse_args()
     run["cwd"] = os.path.abspath(os.path.expanduser(args.cwd))
     codex = codex_chat.CodexChat(run["cwd"])
-    server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
+    server = ViewerServer(("127.0.0.1", args.port), Handler)
     url = f"http://localhost:{args.port}"
     print(f"Activity feed: {url}  (Ctrl+C to stop)")
     print(f"Claude and Codex chats start in: {run['cwd']}")
