@@ -122,7 +122,9 @@ class CodexChat:
         if not prompt:
             return "Type something first."
         if mode == "auto":
-            cmd = [exe, "exec", "--full-auto"]   # workspace-write sandbox, approves on its own
+            # Codex CLI 0.179+: workspace-write sandbox with automatic approval review
+            # (it has no --full-auto)
+            cmd = [exe, "exec", "--approve-for-me"]
         else:
             sandbox = "workspace-write" if mode == "acceptEdits" else "read-only"
             cmd = [exe, "-a", "never", "exec", "-s", sandbox]
