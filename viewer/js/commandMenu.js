@@ -16,7 +16,6 @@ async function loadSkills() {
 }
 
 function menuQuery() {
-  if (isCodex) return null;
   const m = /^\/(\S*)$/.exec(promptEl.value);   // only while typing the command itself
   return m ? m[1].toLowerCase() : null;
 }
@@ -47,6 +46,12 @@ function renderMenu(note) {
     li.addEventListener('mousedown', ev => { ev.preventDefault(); pickCommand(i); });
     menu.appendChild(li);
   });
+  const top = askForm.getBoundingClientRect().top;
+  const below = top < 180 && window.innerHeight - promptEl.getBoundingClientRect().bottom > top;
+  menu.style.bottom = below ? 'auto' : '';
+  menu.style.top = below ? (promptEl.offsetTop + promptEl.offsetHeight + 4) + 'px' : '';
+  const space = below ? window.innerHeight - promptEl.getBoundingClientRect().bottom : top;
+  menu.style.maxHeight = Math.max(80, Math.min(300, space - 12)) + 'px';
   menu.hidden = false;
   promptEl.setAttribute('aria-expanded', 'true');
   if (matches.length) {
@@ -59,7 +64,7 @@ function updateMenu() {
   const q = menuQuery();
   if (q === null) return closeMenu();
   const moved = lastCwd && skillsCwd !== lastCwd;   // switched folders since the list was loaded
-  if (!skills || moved) {
+  if (!isCodex && (!skills || moved)) {
     matches = [];
     renderMenu('Loading your skills…');
     if (!skillsTimer || moved) loadSkills().then(() => { if (skills && skillsCwd === (lastCwd || skillsCwd)) updateMenu(); });
@@ -69,7 +74,11 @@ function updateMenu() {
   const score = s => s.name.toLowerCase().startsWith(q) ? 0 : s.name.toLowerCase().includes(q) ? 1
                    : s.description.toLowerCase().includes(q) ? 2 : 3;
   // ties keep Claude's own order, which lists your own skills before the bundled ones
-  matches = skills.filter(s => score(s) < 3).sort((a, b) => score(a) - score(b) || skills.indexOf(a) - skills.indexOf(b));
+  const commands = isCodex ? [
+    { name:'plan', mode:'plan', description:'Switch to Plan only' },
+    { name:'read-only', mode:'default', description:'Switch to Read only' },
+  ] : skills;
+  matches = commands.filter(s => score(s) < 3).sort((a, b) => score(a) - score(b));
   active = Math.min(active, Math.max(0, matches.length - 1));
   renderMenu(matches.length ? '' : `No skill or command matches /${q}`);
 }
@@ -77,7 +86,13 @@ function updateMenu() {
 function pickCommand(i) {
   const s = matches[i];
   if (!s) return;
-  promptEl.value = '/' + s.name + ' ';
+  if (isCodex) {
+    $('mode').value = s.mode;
+    $('mode').dispatchEvent(new Event('change'));
+    promptEl.value = '';
+  } else {
+    promptEl.value = '/' + s.name + ' ';
+  }
   closeMenu();
   promptEl.focus();
 }

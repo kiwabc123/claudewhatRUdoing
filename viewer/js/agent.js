@@ -46,7 +46,7 @@ const MODE_HELP = { codex:{
   auto:'Codex uses automatic approval review with workspace write access.',
   plan:'Codex inspects files in read-only mode and proposes a plan.',
 }, claude:{
-  default:'Ask first: Claude skips anything that would need your approval',
+  default:'Skip unapproved actions — Claude skips anything that would need your approval',
   acceptEdits:'Allow edits: Claude may change files, but skips other actions that need approval',
   auto:'Auto: Claude decides what is safe to run without asking',
   plan:'Plan only: Claude looks around and proposes a plan, changing nothing',
