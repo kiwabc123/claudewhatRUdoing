@@ -57,6 +57,62 @@ def failed(resp):
     return False
 
 
+def head(lines, n, width=120):
+    return [line[:width] for line in lines[:n]]
+
+
+def out_tail(resp, n=4):
+    """Last few non-empty lines a command printed."""
+    text = resp if isinstance(resp, str) else ""
+    if isinstance(resp, dict):
+        text = "\n".join(str(resp.get(k) or "") for k in ("stdout", "stderr"))
+    return head([line for line in text.splitlines() if line.strip()][-n:], n)
+
+
+def tool_info(tool, inp, data):
+    """What the card above Claude shows: the file and changed lines for edits,
+    the description, command and folder for commands. Pre-tool only."""
+    if not isinstance(inp, dict):
+        return None
+    out = {}
+    cwd = str(data.get("cwd") or "")
+    path = inp.get("file_path") or inp.get("notebook_path")
+    if path:
+        out["path"] = str(path)
+        try:
+            rel = os.path.relpath(str(path), cwd) if cwd else ""
+            if rel and not rel.startswith(".."):
+                out["rel"] = rel
+        except ValueError:  # different drive on Windows
+            pass
+    if tool == "Edit":
+        old = str(inp.get("old_string", "")).splitlines()
+        new = str(inp.get("new_string", "")).splitlines()
+        out.update(add=len(new), rm=len(old), minus=head(old, 3), plus=head(new, 5))
+    elif tool == "MultiEdit":
+        edits = [e for e in inp.get("edits") or [] if isinstance(e, dict)]
+        out["edits"] = len(edits)
+        out["add"] = sum(len(str(e.get("new_string", "")).splitlines()) for e in edits)
+        out["rm"] = sum(len(str(e.get("old_string", "")).splitlines()) for e in edits)
+        if edits:
+            out["minus"] = head(str(edits[0].get("old_string", "")).splitlines(), 3)
+            out["plus"] = head(str(edits[0].get("new_string", "")).splitlines(), 5)
+    elif tool == "Write":
+        lines = str(inp.get("content", "")).splitlines()
+        out.update(add=len(lines), plus=head(lines, 5), new=not os.path.exists(str(path or "")))
+    elif tool == "NotebookEdit":
+        out["plus"] = head(str(inp.get("new_source", "")).splitlines(), 5)
+    elif tool in ("Bash", "PowerShell"):
+        out["cmd"] = clip(inp.get("command", ""), 600)
+        if inp.get("description"):
+            out["desc"] = short(inp["description"], 120)
+        if cwd:
+            out["cwd"] = cwd
+        if inp.get("run_in_background"):
+            out["bg"] = True
+    return out or None
+
+
 def main():
     if os.environ.get("ACTIVITY_FEED_SKIP"):  # the viewer's skill-list probe, not real work
         return
@@ -80,11 +136,18 @@ def main():
             entry["full"] = clip(full)
         if event == "PreToolUse":
             entry["status"] = "running"
+            info = tool_info(tool, data.get("tool_input"), data)
+            if info:
+                entry["info"] = info
         elif failed(data.get("tool_response")):
             entry["status"] = "failed"
             entry["error"] = clip(error_text(data.get("tool_response")), 1500)
         else:
             entry["status"] = "done"
+        if event == "PostToolUse" and tool in ("Bash", "PowerShell"):
+            tail = out_tail(data.get("tool_response"))
+            if tail:
+                entry["info"] = {"out": tail}
     elif event == "UserPromptSubmit":
         entry["status"] = "prompt"
         entry["detail"] = short(data.get("prompt", ""))

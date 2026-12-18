@@ -46,20 +46,55 @@
   .room .count { position:absolute; top:10px; right:12px; font-size:12px; color:var(--muted);
                  font-variant-numeric:tabular-nums; }
 
-  /* Claude character */
-  #claude { position:absolute; left:0; top:0; width:44px; height:44px; z-index:3; pointer-events:none;
-            transition:transform .7s cubic-bezier(.45,.05,.25,1); }
-  #claude .body { width:44px; height:44px; border-radius:50%; background:var(--accent);
-                  display:flex; align-items:center; justify-content:center; color:#fff;
-                  font-size:20px; box-shadow:0 3px 8px rgba(0,0,0,.2); }
-  #claude.walking .body { animation:bob .25s ease-in-out infinite alternate; }
-  #claude.working .body { animation:pulse 1.2s ease-in-out infinite; }
+  /* the characters: Claude, and Codex once its sessions show up (--ac is each one's colour) */
+  .agent { position:absolute; left:0; top:0; width:44px; height:44px; z-index:3; pointer-events:none;
+           transition:transform .7s cubic-bezier(.45,.05,.25,1); }
+  .agent .body { width:44px; height:44px; border-radius:50%; background:var(--ac, var(--accent));
+                 display:flex; align-items:center; justify-content:center; color:#fff;
+                 font-size:20px; box-shadow:0 3px 8px rgba(0,0,0,.2); }
+  .agent.walking .body { animation:bob .25s ease-in-out infinite alternate; }
+  .agent.working .body { animation:pulse 1.2s ease-in-out infinite; }
   @keyframes bob { from { transform:translateY(0); } to { transform:translateY(-5px); } }
   @keyframes pulse { 50% { transform:scale(1.08); } }
-  #bubble { position:absolute; bottom:52px; left:50%; transform:translateX(-50%);
-            background:var(--fg); color:var(--bg); font-size:12px; padding:4px 8px; border-radius:8px;
-            white-space:nowrap; max-width:240px; overflow:hidden; text-overflow:ellipsis; }
-  #bubble:empty { display:none; }
+  .agent .bubble { position:absolute; bottom:56px; left:22px; transform:translateX(calc(-50% + var(--dx, 0px))); }
+  .agent .bubble:empty { display:none; }
+
+  /* ---------- activity card above Claude: what he is doing right now ----------
+     Dark in both themes so code and commands stay readable. --px places the pointer. */
+  .card { --cbg:#1f1e1d; --cfg:#f0eee6; --cmu:#a19e95; --cln:#3a3834;
+          position:relative; width:max-content; min-width:180px; max-width:min(340px, 86vw);
+          background:var(--cbg); color:var(--cfg); border:1px solid var(--cln); border-radius:10px;
+          padding:7px 9px; font-size:12px; line-height:1.35; box-shadow:0 6px 18px rgba(0,0,0,.28); }
+  .card::after { content:''; position:absolute; top:100%; left:var(--px, 50%); transform:translateX(-50%);
+                 border:7px solid transparent; border-top-color:var(--cbg); }
+  .card.nopoint::after { display:none; }
+  /* Codex's cards carry its name and colour, so two cards side by side can't be mixed up */
+  .card.codex { border-color:var(--ac); }
+  .card .who { flex:none; color:var(--ac); font-weight:600; }
+  .card.failed { color:var(--cfg); border-color:#e2675b; box-shadow:0 0 0 1px #e2675b, 0 6px 18px rgba(0,0,0,.28); }
+  .card .ch { display:flex; gap:6px; align-items:baseline; }
+  .card .ci { flex:none; }
+  .card .ct { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .card .ct b { font-weight:700; }
+  .card .cn { flex:none; font-family:ui-monospace, monospace; font-size:11px; font-variant-numeric:tabular-nums; }
+  .card .cn .a { color:#5cb784; } .card .cn .r { color:#e2675b; }
+  .card .tag { flex:none; font-size:10px; padding:0 5px; border:1px solid var(--cln); border-radius:8px; color:var(--cmu); }
+  .card .cs { flex:none; width:14px; text-align:center; font-weight:700; }
+  .card .cs.running::before { content:''; display:inline-block; width:7px; height:7px; border-radius:50%;
+                              background:#e0a43a; animation:pulse 1s ease-in-out infinite; }
+  .card .cs.done::before { content:'✓'; color:#5cb784; }
+  .card .cs.failed::before { content:'✕'; color:#e2675b; }
+  .card .cf { color:var(--cmu); font-size:11px; padding-left:20px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .card pre { margin:5px 0 0; padding:4px 6px; border-radius:6px; background:#141413; border:1px solid var(--cln);
+              font:11px/1.4 ui-monospace, monospace; white-space:pre; overflow:hidden; }
+  .card pre span { display:block; overflow:hidden; text-overflow:ellipsis; }
+  .card pre .m { color:#f08a7e; } .card pre .p { color:#7fd19e; }
+  .card pre.cmd { white-space:pre-wrap; word-break:break-all; max-height:7em; }
+  .card pre.out { color:var(--cmu); max-height:7em; }
+  .card .cx { margin-top:4px; white-space:normal; word-break:break-word; display:-webkit-box;
+              -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
+  .card .ce { margin-top:4px; color:#f08a7e; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  @media (prefers-reduced-motion: reduce) { .card .cs.running::before { animation:none; } }
 
   /* ---------- 3D office ---------- */
   /* isolation keeps the 3D labels' z-indexes inside this box, under menus elsewhere on the page */
@@ -75,9 +110,10 @@
              background:color-mix(in srgb, var(--room) 88%, transparent); border:1px solid var(--line); }
   .label3d .n { color:var(--muted); font-variant-numeric:tabular-nums; }
   .label3d.active { border-color:var(--accent); color:var(--accent); font-weight:600; }
-  .bubble3d { background:var(--fg); color:var(--bg); font-size:12px; padding:4px 8px; border-radius:8px;
-              white-space:nowrap; max-width:240px; overflow:hidden; text-overflow:ellipsis; }
-  .bubble3d:empty { display:none; }
+  /* the 3D card is placed by script each frame, kept inside the box */
+  .card3d { position:absolute; left:0; top:0; z-index:1000; pointer-events:none; will-change:transform; }
+  .card3d:empty { display:none; }
+  .card3d .card { max-height:calc(var(--hosth, 400px) * 0.62); overflow:hidden; }
 
   h2 { font-size:14px; margin:0; color:var(--muted); font-weight:600; }
   .sectionhead { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:8px 16px; }
@@ -90,6 +126,13 @@
   .msg { margin:10px 0; max-width:72ch; word-break:break-word; }
   .msg .who { display:block; font-size:12px; font-weight:600; color:var(--muted); }
   .msg.claude .who { color:var(--accent); }
+  .msg.codex .who { color:#8abaff; }
+  #chatcol.codex-chat { --accent:#326ac0; }
+  #chatcol.codex-chat #msgs:empty::before { content:'Ask Codex about your project. Follow its work in the office.'; }
+  .chat-switch { display:flex; gap:3px; padding:3px; border:1px solid var(--line); border-radius:10px; }
+  .chat-switch a { padding:4px 10px; border-radius:7px; color:var(--muted); text-decoration:none; font-size:13px; }
+  .chat-switch a:hover { color:inherit; }
+  .chat-switch a[aria-current] { background:var(--accent); color:white; }
   .msg.you .body, .msg.error .body, .msg.note .body { white-space:pre-wrap; }
   .msg.error { color:var(--bad); } .msg.note { color:var(--muted); font-style:italic; }
   .md p { margin:0 0 .6em; }
@@ -228,13 +271,16 @@
   <span id="legend">Numbers count the actions in each room since the log was last cleared.</span>
 </div>
 <div id="office3d" role="img" aria-label="3D office"></div>
-<div id="office">
-  <div id="claude"><div id="bubble"></div><div class="body">✻</div></div>
-</div>
+<div id="office"></div>
 </div>
 
 <div id="chatcol">
-<div class="sectionhead"><h2>Talk to Claude</h2></div>
+<div class="sectionhead"><h2 id="talktitle">Talk to Claude</h2>
+  <nav class="chat-switch" aria-label="Chat assistant">
+    <a id="talk-claude" href="?agent=claude">Claude</a>
+    <a id="talk-codex" href="?agent=codex">Codex</a>
+  </nav>
+</div>
 <div id="chat">
   <div id="msgs" aria-live="polite"></div>
   <div id="working" hidden></div>
@@ -296,18 +342,60 @@
 
 <script>
   const $ = id => document.getElementById(id);
+  // Which assistant the chat box talks to. Switching only swaps the chat panel (see switchChat):
+  // the office, the log and the 3D view keep running, so the page is never reloaded.
+  let isCodex = false, chatAgent = 'claude', chatName = 'Claude', chatApi = '';
+  // Claude's labels are the page's own; Codex's replace them while Codex is picked
+  const CHAT_LABELS = [   // [element id, property or @attribute, Codex's text]
+    ['talktitle', 'textContent', 'Talk to Codex'],
+    ['prompt', 'placeholder', $('prompt').placeholder.replace('Claude', 'Codex')],
+    ['prompt', '@aria-label', 'Message to Codex'],
+    ['mode', '@aria-label', 'Codex permissions'],
+    ['cwdinput', 'placeholder', 'Pick a Codex folder or type a path'],
+    ['copyresume', 'title', 'Continue this Codex chat in your terminal'],
+  ];
+  const getLabel = (id, k) => k[0] === '@' ? $(id).getAttribute(k.slice(1)) : $(id)[k];
+  const setLabel = (id, k, v) => {
+    if (k[0] !== '@') $(id)[k] = v;
+    else if (v == null) $(id).removeAttribute(k.slice(1));
+    else $(id).setAttribute(k.slice(1), v);
+  };
+  for (const l of CHAT_LABELS) l.push(getLabel(l[0], l[1]));   // [3]: Claude's text
+  const claudeMode0 = $('mode').options[0].text, claudeDrop = $('drophint').firstChild.textContent;
+  function pickAgent(a) {
+    isCodex = a === 'codex';
+    chatAgent = isCodex ? 'codex' : 'claude';
+    chatName = isCodex ? 'Codex' : 'Claude';
+    chatApi = isCodex ? '/codex' : '';
+    for (const [id, k, codexText, claudeText] of CHAT_LABELS) setLabel(id, k, isCodex ? codexText : claudeText);
+    $('mode').options[0].text = isCodex ? 'Read only' : claudeMode0;
+    $('drophint').firstChild.textContent = isCodex
+      ? 'Drop or paste images here, then include their labels in your message to Codex. ' : claudeDrop;
+    $('chatcol').classList.toggle('codex-chat', isCodex);
+    for (const x of ['claude', 'codex']) {
+      if (x === chatAgent) $('talk-' + x).setAttribute('aria-current', 'page');
+      else $('talk-' + x).removeAttribute('aria-current');
+    }
+  }
+  const agentInUrl = () => new URLSearchParams(location.search).get('agent') === 'codex' ? 'codex' : 'claude';
+  pickAgent(agentInUrl());
   // sticky things below the header need its height
   new ResizeObserver(() => document.documentElement.style.setProperty('--headh', document.querySelector('header').offsetHeight + 'px'))
     .observe(document.querySelector('header'));
 
   // short labels in the mode menu, the full meaning on hover
-  const MODE_HELP = {
+  const MODE_HELP = { codex:{
+    default:'Codex can inspect files. Requests needing approval are skipped.',
+    acceptEdits:'Codex can edit workspace files and run sandboxed commands.',
+    auto:'Codex uses automatic approval review with workspace write access.',
+    plan:'Codex inspects files in read-only mode and proposes a plan.',
+  }, claude:{
     default:'Ask first: Claude skips anything that would need your approval',
     acceptEdits:'Allow edits: Claude may change files, but skips other actions that need approval',
     auto:'Auto: Claude decides what is safe to run without asking',
     plan:'Plan only: Claude looks around and proposes a plan, changing nothing',
-  };
-  const modeHelp = () => { $('mode').title = MODE_HELP[$('mode').value]; };
+  } };
+  const modeHelp = () => { $('mode').title = MODE_HELP[chatAgent][$('mode').value]; };
   modeHelp();
   $('mode').addEventListener('change', modeHelp);
 
@@ -319,7 +407,7 @@
     { id:'library',  icon:'📚', name:'Library',        what:'Reading files',
       tools:['Read','NotebookRead'] },
     { id:'coding',   icon:'💻', name:'Coding PC',      what:'Writing & editing code',
-      tools:['Edit','MultiEdit','Write','NotebookEdit'] },
+      tools:['Edit','MultiEdit','Write','NotebookEdit','Delete'] },
     { id:'terminal', icon:'🖥️', name:'Server room',    what:'Running commands',
       tools:['Bash','BashOutput','KillShell','KillBash','PowerShell','Monitor'] },
     { id:'web',      icon:'🌐', name:'Internet café',  what:'Reading web pages',
@@ -345,8 +433,15 @@
   }
   const roomOf = e => ROOMS.find(r => r.id === roomFor(e));
 
+  // ---------- who did it: Claude, or Codex (events from codex_watcher.py carry agent:"codex") ----------
+  const AGENTS = {
+    claude: { name:'Claude', color:'#d97757', glyph:'✻' },
+    codex:  { name:'Codex',  color:'#3f7fd9', glyph:'❖', dx:-50 },   // dx: stands beside Claude, not on him
+  };
+  const agentOf = e => e.agent === 'codex' ? 'codex' : 'claude';
+
   // ---------- build rooms ----------
-  const office = $('office'), claude = $('claude'), bubble = $('bubble');
+  const office = $('office');
   const roomEl = {}, counts = {};
   for (const r of ROOMS) {
     const d = document.createElement('div');
@@ -357,65 +452,188 @@
     roomEl[r.id] = d; counts[r.id] = 0;
   }
 
-  // ---------- moving Claude ----------
-  let current = 'lounge';
-  function place(id, animate, hurry) {
-    const room = roomEl[id], o = office.getBoundingClientRect(), b = room.getBoundingClientRect();
-    const x = b.left - o.left + b.width - 56, y = b.top - o.top + b.height - 56;
-    if (!animate) { claude.style.transition = 'none'; }
-    claude.style.transform = `translate(${x}px, ${y}px)`;
-    if (!animate) { claude.offsetHeight; claude.style.transition = ''; }
-    for (const k in roomEl) roomEl[k].classList.toggle('active', k === id);
-    if (animate && id !== current) {
-      claude.className = 'walking';
-      setTimeout(() => { claude.className = id === 'lounge' ? '' : 'working'; }, 700);
-    } else {
-      claude.className = id === 'lounge' ? '' : 'working';
-    }
-    current = id;
-    return window.view3d ? view3d.place(id, animate, hurry) : 0;   // how long the 3D walk takes (ms)
+  // ---------- the characters ----------
+  // Claude is always there; Codex appears with its first event. Each has its own room, card and queue.
+  const chars = {};
+  function char(a) {
+    if (chars[a]) return chars[a];
+    const el = document.createElement('div');
+    el.className = 'agent';
+    el.style.setProperty('--ac', AGENTS[a].color);
+    el.title = AGENTS[a].name;
+    el.innerHTML = '<div class="bubble"></div><div class="body"></div>';
+    el.querySelector('.body').textContent = AGENTS[a].glyph;
+    office.appendChild(el);
+    return chars[a] = { a, el, bubble:el.querySelector('.bubble'), current:'lounge', x:0,
+                        queue:[], nextStepAt:0, shownKey:null };
   }
-  function setBubble(text) {
-    bubble.textContent = text;
-    if (window.view3d) view3d.say(text);
+  char('claude');
+  const allChars = () => Object.values(chars);
+
+  function place(a, id, animate, hurry) {
+    const c = char(a), el = c.el;
+    const room = roomEl[id], o = office.getBoundingClientRect(), b = room.getBoundingClientRect();
+    const x = b.left - o.left + b.width - 56 + (AGENTS[a].dx || 0), y = b.top - o.top + b.height - 56;
+    c.x = x;
+    if (!animate) { el.style.transition = 'none'; }
+    el.style.transform = `translate(${x}px, ${y}px)`;
+    if (!animate) { el.offsetHeight; el.style.transition = ''; }
+    if (animate && id !== c.current) {
+      el.classList.remove('working');
+      el.classList.add('walking');
+      setTimeout(() => { el.classList.remove('walking'); el.classList.toggle('working', c.current !== 'lounge'); }, 700);
+    } else {
+      el.classList.toggle('working', id !== 'lounge');
+    }
+    c.current = id;
+    const here = new Set(allChars().map(c => c.current));
+    for (const k in roomEl) roomEl[k].classList.toggle('active', here.has(k));
+    return window.view3d ? view3d.place(a, id, animate, hurry) : 0;   // how long the 3D walk takes (ms)
+  }
+  // the 2D card is centred on its character; slide it sideways so it stays inside the office
+  function fit2d(c) {
+    const card = c.bubble.firstChild;
+    c.bubble.style.setProperty('--dx', '0px');
+    if (!card) return;
+    const w = card.offsetWidth, ow = office.clientWidth, left = c.x + 22 - w / 2;
+    const dx = Math.min(Math.max(left, 0), Math.max(0, ow - w)) - left;
+    c.bubble.style.setProperty('--dx', dx + 'px');
+    card.style.setProperty('--px', (w / 2 - dx) + 'px');
+  }
+  function setBubble(a, card) {
+    const c = char(a);
+    c.bubble.replaceChildren(...(card ? [card] : []));
+    fit2d(c);
+    if (window.view3d) view3d.card(a, card ? card.cloneNode(true) : null);
   }
   function setCount(id) {
     roomEl[id].querySelector('.count').textContent = counts[id] || '';
     if (window.view3d) view3d.count(id, counts[id]);
   }
   // read by the 3D view (module script below) when it loads
-  window.officeState = () => ({ rooms:ROOMS, current, counts, bubble:bubble.textContent });
-  window.officeRefresh = () => place(current, false);
-  addEventListener('resize', () => place(current, false));
+  window.officeState = () => ({ rooms:ROOMS, counts, agents:AGENTS,
+    chars:allChars().map(c => ({ a:c.a, current:c.current, card:c.bubble.firstChild })) });
+  const refresh = () => { for (const c of allChars()) { place(c.a, c.current, false); fit2d(c); } };
+  window.officeRefresh = refresh;
+  addEventListener('resize', refresh);
 
   // queue so quick actions are still visible: each stop is shown for at least 0.9s, and the next
-  // one waits until Claude has walked there. A long backlog makes Claude hurry and skip ahead.
-  const queue = [];
-  let nextStepAt = 0;
+  // one waits until the character has walked there. A long backlog makes it hurry and skip ahead.
+  // Claude and Codex each have their own queue, so they move independently.
   setInterval(() => {
-    if (!queue.length || performance.now() < nextStepAt) return;
-    if (queue.length > 8) queue.splice(0, queue.length - 4);
-    const step = queue.shift();
-    const walkMs = place(step.room, true, queue.length > 2);
-    setBubble(step.text);
-    nextStepAt = performance.now() + Math.max(900, walkMs + 300);
+    for (const c of allChars()) {
+      if (!c.queue.length || performance.now() < c.nextStepAt) continue;
+      if (c.queue.length > 8) c.queue.splice(0, c.queue.length - 4);
+      const step = c.queue.shift();
+      const walkMs = place(c.a, step.room, true, c.queue.length > 2);
+      showCard(c.a, step.key);
+      c.nextStepAt = performance.now() + Math.max(900, walkMs + 300);
+    }
   }, 100);
 
-  function bubbleText(e) {
-    if (e.status === 'prompt')   return 'New request!';
-    if (e.status === 'finished') return '';
-    if (e.status === 'failed')   return '⚠️ ' + e.tool + ' failed';
-    return (e.detail || e.tool || '').slice(0, 60);
+  // ---------- activity card: what Claude is doing, shown above him ----------
+  // Each action's start and finish events are merged under its id, so a card that is
+  // already showing updates in place: the dot becomes ✓ or ✕ and a command's output appears.
+  const cards = new Map();
+  function trackCard(e) {
+    if (e.status === 'finished') return null;
+    const key = e.status === 'prompt' ? 'prompt:' + e.ts : e.id || 'ts:' + e.ts;
+    const old = cards.get(key);
+    cards.delete(key);                                   // re-insert: newest last, oldest pruned
+    cards.set(key, old ? { ...old, ...e, tool:old.tool || e.tool, info:{ ...old.info, ...e.info } }
+                       : { ...e, info:{ ...e.info } });
+    if (cards.size > 300) cards.delete(cards.keys().next().value);
+    return key;
+  }
+  function showCard(a, key) {
+    char(a).shownKey = key;
+    const c = key && cards.get(key);
+    setBubble(a, c ? buildCard(c) : null);
+  }
+
+  const splitPath = p => String(p || '').split(/[\\/]+/).filter(Boolean);
+  const baseName = p => splitPath(p).pop() || '';
+  function folderOf(i) {
+    const parts = splitPath(i.rel || i.path);
+    parts.pop();
+    if (!parts.length) return i.rel ? 'project folder' : '';
+    return (i.rel ? '' : (parts.length > 3 ? '…/' : '/')) + parts.slice(-3).join('/') + '/';
+  }
+  const shortDir = d => { const p = splitPath(d); return p.length > 3 ? '…/' + p.slice(-3).join('/') : String(d); };
+
+  function el(tag, cls, text) {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text != null) n.textContent = text;
+    return n;
+  }
+  function buildCard(c) {
+    const i = c.info || {}, room = roomOf(c), card = el('div', 'card');
+    const head = el('div', 'ch'), title = el('span', 'ct');
+    head.append(el('span', 'ci', room.icon));
+    if (agentOf(c) !== 'claude') {
+      card.classList.add(agentOf(c));
+      card.style.setProperty('--ac', AGENTS[agentOf(c)].color);
+      head.append(el('span', 'who', AGENTS[agentOf(c)].name));
+    }
+    head.append(title);
+    const verbName = (verb, name) => { title.append(verb + ' '); title.append(el('b', '', name)); };
+    const lines = (cls, arr, mark) => (arr || []).map(t => el('span', cls, mark + t));
+    let extra = [];
+
+    if (c.status === 'prompt') {
+      title.textContent = 'New request';
+      extra.push(el('div', 'cx', c.detail || ''));
+    } else if (room.id === 'coding' && i.path) {
+      const verb = c.tool === 'Write' ? (i.new ? 'Creating' : 'Writing') : c.tool === 'Delete' ? 'Deleting' : 'Editing';
+      verbName(verb, baseName(i.path));
+      if (i.edits > 1) head.append(el('span', 'tag', i.edits + ' edits'));
+      if (i.add != null || i.rm != null) {
+        const n = el('span', 'cn');
+        if (i.add) n.append(el('span', 'a', '+' + i.add));
+        if (i.add && i.rm) n.append(' ');
+        if (i.rm) n.append(el('span', 'r', '−' + i.rm));
+        head.append(n);
+      }
+      extra.push(el('div', 'cf', folderOf(i)));
+      const diff = [...lines('m', i.minus, '- '), ...lines('p', i.plus, c.tool === 'Write' ? '  ' : '+ ')];
+      if (diff.length) { const pre = el('pre'); pre.append(...diff); extra.push(pre); }
+    } else if (i.cmd) {
+      title.textContent = i.desc || (c.tool === 'PowerShell' ? 'Running PowerShell' : 'Running a command');
+      if (i.bg) head.append(el('span', 'tag', 'background'));
+      extra.push(el('pre', 'cmd', (c.tool === 'PowerShell' ? 'PS> ' : '$ ') + i.cmd));
+      if (i.cwd) extra.push(el('div', 'cf', 'in ' + shortDir(i.cwd)));
+      if (i.out && i.out.length) { const pre = el('pre', 'out'); pre.append(...lines('', i.out, '')); extra.push(pre); }
+    } else if (i.path) {
+      verbName(room.id === 'library' ? 'Reading' : c.tool, baseName(i.path));
+      extra.push(el('div', 'cf', folderOf(i)));
+    } else {
+      // older log entries, and tools with no extra details: the tool and what it was given
+      title.append(el('b', '', c.tool || 'Working'));
+      if (c.detail) extra.push(el('div', 'cx', c.detail));
+    }
+    if (c.status !== 'prompt') head.append(el('span', 'cs ' + (c.status === 'failed' ? 'failed' : c.status === 'running' ? 'running' : 'done')));
+    if (c.status === 'failed') {
+      card.classList.add('failed');
+      const first = String(c.error || '').split('\n').find(s => s.trim()) || 'Failed';
+      extra.push(el('div', 'ce', first.trim()));
+    }
+    card.append(head, ...extra.filter(n => n.textContent || n.tagName === 'PRE'));
+    card.title = c.full || c.detail || '';
+    return card;
   }
 
   // ---------- status line ----------
   let nowText = '', nowIdle = true, offline = false;
+  const nowBy = {};   // latest status of each agent, for the chat box's "is working" line
   function setNow(e) {
-    const room = roomOf(e);
-    nowText = e.status === 'finished' ? 'Idle in the lounge, waiting for you'
+    const room = roomOf(e), a = agentOf(e);
+    const text = e.status === 'finished' ? 'Idle in the lounge, waiting for you'
       : e.status === 'prompt' ? 'Reading your request at the front desk'
       : `Working in the ${room.name.toLowerCase()}` + (e.detail ? ': ' + e.detail : '');
     nowIdle = e.status === 'finished';
+    nowText = a === 'claude' ? text : AGENTS[a].name + ': ' + text;
+    nowBy[a] = { text, idle:nowIdle };
     $('now').textContent = nowText;
     $('now').className = nowIdle ? 'idle' : '';
     updateWorking();
@@ -468,8 +686,9 @@
     ask.title = prompt || 'Actions from before the first request in this log';
     ask.classList.toggle('quiet', !prompt);
     const s = el.querySelector('.sess');
-    s.textContent = (e.source === 'page' ? 'chat box ' : 'terminal ') + (e.session || '').slice(0, 4);
-    s.title = 'Claude session ' + (e.session || 'unknown');
+    const a = agentOf(e);
+    s.textContent = (a !== 'claude' ? AGENTS[a].name + ' ' : e.source === 'page' ? 'chat box ' : 'terminal ') + (e.session || '').slice(0, 4);
+    s.title = AGENTS[a].name + ' session ' + (e.session || 'unknown');
     s.style.setProperty('--h', hue(e.session || ''));
     g.list = el.querySelector('.acts');
     g.day = dayFor(e.ts);
@@ -588,11 +807,13 @@
     $('empty').hidden = true;
     setNow(e);
 
-    // move on start of an action, a prompt, a failure, or finishing
+    // move on start of an action, a prompt, a failure, or finishing;
+    // a finished action only refreshes its card if that card is showing
+    const a = agentOf(e), c = char(a), key = trackCard(e);
     if (e.status !== 'done') {
-      if (firstLoad) { current = rid; setBubble(bubbleText(e)); }
-      else queue.push({ room: rid, text: bubbleText(e) });
-    }
+      if (firstLoad) { c.current = rid; showCard(a, key); }
+      else c.queue.push({ room: rid, key });
+    } else if (key && key === c.shownKey) showCard(a, key);
   }
 
   // ---------- search & filter ----------
@@ -628,7 +849,7 @@
       d.events.forEach(render);
       next = d.next;
       if (firstLoad) {
-        place(current, false);
+        for (const c of allChars()) place(c.a, c.current, false);
         // keep the newest 3 requests open, but only today's
         const today = dayKey(Date.now() / 1000);
         groups.forEach((g, i) => { if (i < groups.length - 3 || g.day.key !== today) g.el.open = false; });
@@ -655,14 +876,15 @@
   }
 
   function reset() {
-    feed.innerHTML = ''; next = 0; queue.length = 0; groups.length = 0;
+    feed.innerHTML = ''; next = 0; groups.length = 0;
     for (const k in rows) delete rows[k];
     for (const k in openGroup) delete openGroup[k];
     for (const k in days) delete days[k];
     for (const k in counts) { counts[k] = 0; setCount(k); }
     $('empty').hidden = false;
     $('nomatch').hidden = true;
-    setBubble(''); place('lounge', true);
+    cards.clear();
+    for (const c of allChars()) { c.queue.length = 0; showCard(c.a, null); place(c.a, 'lounge', true); }
   }
 
   // Clear asks for a second click, since it deletes the whole log
@@ -687,8 +909,8 @@
 
   // ---------- chat: prompts run as a background `claude -p` ----------
   const msgs = $('msgs'), promptEl = $('prompt'), askForm = $('ask');
-  const who = { you:'You', claude:'Claude', error:'Error' };
-  let chatNext = 0, chatBusy = false, lastCwd = '', lastSession = '';
+  const who = { you:'You', claude:'Claude', codex:'Codex', error:'Error' };
+  let chatEpoch = 0, chatNext = 0, chatBusy = false, lastCwd = '', lastSession = '';
 
   // Small Markdown renderer for Claude's replies. Text is escaped first, so replies can't inject HTML.
   const esc = s => s.replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
@@ -752,7 +974,7 @@
     }
     const body = document.createElement('div');
     body.className = 'body';
-    if (m.role === 'claude') { body.classList.add('md'); body.innerHTML = md(m.text); }
+    if (m.role === chatAgent) { body.classList.add('md'); body.innerHTML = md(m.text); }
     else if (m.role === 'you') withImageRefs(body, m.text);
     else body.textContent = m.text;
     d.appendChild(body);
@@ -763,12 +985,14 @@
 
   function updateWorking() {
     $('working').hidden = !chatBusy;
-    $('working').textContent = 'Claude is working. ' + (nowText && $('now').className !== 'idle' ? nowText : 'Starting up…');
+    $('working').textContent = chatName + ' is working. ' + (nowBy[chatAgent] && !nowBy[chatAgent].idle ? nowBy[chatAgent].text : 'Starting up…');
   }
 
   async function pollChat() {
     try {
-      const d = await (await fetch('/chat?since=' + chatNext)).json();
+      const epoch = chatEpoch;
+      const d = await (await fetch(chatApi + '/chat?since=' + chatNext)).json();
+      if (epoch !== chatEpoch) return;
       if (d.next < chatNext) { msgs.innerHTML = ''; chatNext = 0; return pollChat(); }  // new chat started
       d.messages.forEach(addMsg);
       chatNext = d.next;
@@ -780,17 +1004,22 @@
       $('stop').hidden = !d.busy;
       $('newchat').disabled = d.busy || !d.resumed;
       $('cwdedit').disabled = d.busy;
-      $('cwd').textContent = 'Claude works in ' + d.cwd + (d.resumed ? '. Follow-ups continue this chat.' : '');
+      $('cwd').textContent = chatName + ' works in ' + d.cwd + (d.resumed ? '. Follow-ups continue this chat.' : '');
       updateWorking();
     } catch (err) { /* poll() already shows that the viewer is offline */ }
   }
 
   async function post(path, body) {
     try {
-      const r = await fetch(path, { method:'POST', headers:{ 'Content-Type':'application/json' },
+      const r = await fetch(chatApi + path, { method:'POST', headers:{ 'Content-Type':'application/json' },
                                     body:JSON.stringify(body || {}) });
       const d = await r.json().catch(() => ({
         error:'The running viewer.py is an older version. Stop it (Ctrl+C) and start it again.' }));
+      if (!d.error && ['/resume','/new','/cwd'].includes(path)) {
+        chatEpoch++;
+        msgs.replaceChildren();
+        chatNext = 0;
+      }
       if (d.error) addMsg({ role:'error', text:d.error, ts:Date.now() / 1000 });
       return !d.error;
     } catch (err) {
@@ -819,6 +1048,7 @@
   }
 
   function menuQuery() {
+    if (isCodex) return null;
     const m = /^\/(\S*)$/.exec(promptEl.value);   // only while typing the command itself
     return m ? m[1].toLowerCase() : null;
   }
@@ -907,7 +1137,7 @@
 
   // copy a command that continues this chat in the terminal (`;` works in PowerShell and bash)
   $('copyresume').onclick = async () => {
-    const btn = $('copyresume'), cmd = `cd "${lastCwd}"; claude --resume ${lastSession}`;
+    const btn = $('copyresume'), cmd = `cd '${lastCwd.replaceAll("'", "''")}'; ${isCodex ? 'codex resume' : 'claude --resume'} ${lastSession}`;
     try {
       await navigator.clipboard.writeText(cmd);
       btn.textContent = 'Copied. Paste it in a terminal';
@@ -1028,7 +1258,7 @@
     pick.length = 1;   // keep "Start a new chat"
     if (!cwd) return;
     try {
-      const d = await (await fetch('/sessions?cwd=' + encodeURIComponent(cwd))).json();
+      const d = await (await fetch(chatApi + '/sessions?cwd=' + encodeURIComponent(cwd))).json();
       if (cwd !== sessionsFor) return;   // the folder changed while loading
       for (const s of d.sessions) {
         const label = s.title + ' (' + ago(s.mtime) + (s.id === lastSession ? ', this chat' : '') + ')';
@@ -1054,7 +1284,7 @@
     $('cwdinput').focus();
     loadSessions();
     try {
-      const d = await (await fetch('/projects')).json();
+      const d = await (await fetch(chatApi + '/projects')).json();
       $('projects').replaceChildren(...d.projects.map(p => new Option(ago(p.mtime) + ', ' + p.count + ' chats', p.cwd)));
     } catch (err) { /* typing a path still works */ }
   };
@@ -1066,7 +1296,7 @@
     if (await post(session ? '/resume' : '/cwd', { path, session })) closeCwd();
   };
 
-  place('lounge', false);
+  place('claude', 'lounge', false);
   // never start a poll while the last one is still waiting, or a slow viewer gets every event twice
   const oneAtATime = fn => { let busy = false; return async () => {
     if (busy) return;
@@ -1076,6 +1306,25 @@
   const pollLog = oneAtATime(poll), pollMsgs = oneAtATime(pollChat);
   pollLog(); setInterval(pollLog, 1000);
   pollMsgs(); setInterval(pollMsgs, 1000);
+
+  // Claude / Codex links: swap the chat panel in place instead of loading a new page,
+  // so the 3D office isn't rebuilt (camera, models and walks stay as they are)
+  function switchChat(a) {
+    if (a === chatAgent) return;
+    pickAgent(a);
+    chatEpoch++;                       // drop a reply still on its way from the other chat
+    msgs.replaceChildren();
+    chatNext = 0; chatBusy = false; lastCwd = ''; lastSession = '';
+    closeMenu(); closeCwd(); modeHelp(); updateWorking();
+    pollMsgs();
+  }
+  for (const a of ['claude', 'codex']) $('talk-' + a).addEventListener('click', ev => {
+    if (ev.button || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;   // new tab or window: let it
+    ev.preventDefault();
+    if (a !== chatAgent) history.pushState(null, '', '?agent=' + a);
+    switchChat(a);
+  });
+  addEventListener('popstate', () => switchChat(agentInUrl()));   // browser Back / Forward
 </script>
 
 <!-- ---------- 3D office (Three.js). If it can't load, the 2D rooms above stay. ---------- -->
@@ -1135,6 +1384,7 @@
   const ball = (r, c, x, y, z, g) => add(new THREE.Mesh(new THREE.SphereGeometry(r, 20, 14), mat(c)), x, y, z, g);
   const glow = (c, i = 0.8) => new THREE.MeshStandardMaterial({ color:'#111', emissive:c, emissiveIntensity:i });
   const leds = [];
+  let tv = null;   // lounge TV screen, animated in tick()
 
   // ---------- furniture for each room (props sit in the back-left corner) ----------
   const PROPS = {
@@ -1241,6 +1491,13 @@
       cyl(0.07, 0.13, '#fff', -0.05, F + 0.4, -0.15, g);
       cyl(0.22, 0.4, '#b5653d', 1.4, F, -1.5, g, 0.17);
       add(new THREE.Mesh(new THREE.IcosahedronGeometry(0.45, 1), mat('#4f8a4b', { flatShading:true })), 1.4, F + 0.85, -1.5, g);
+      // TV on the left wall above a low media console, screen facing into the room
+      box(0.4, 0.35, 1.3, '#6b4630', -1.65, F, 0.55, g);                   // media console
+      box(0.41, 0.02, 1.2, '#4a3020', -1.645, F + 0.16, 0.55, g);          // shelf line on its front
+      box(0.18, 0.06, 0.3, '#222', -1.62, F + 0.35, 0.15, g);              // game console
+      box(0.1, 0.08, 0.7, '#2a2a2a', -1.6, F + 0.35, 0.65, g);             // soundbar
+      box(0.06, 0.64, 1.1, '#1b1b1b', -1.81, F + 0.55, 0.55, g);           // TV frame
+      tv = box(0.01, 0.56, 1.02, '', -1.775, F + 0.59, 0.55, g, glow('#3b6fb6', 0.15));   // screen
     },
   };
   // where Claude stands in each room (lounge: on the sofa)
@@ -1270,39 +1527,112 @@
   }
   const ids = state.rooms.map(r => r.id);
 
-  // ---------- Claude ----------
-  const claude = new THREE.Group();
-  let body = add(new THREE.Mesh(new THREE.CapsuleGeometry(0.32, 0.4, 8, 20), mat(ACCENT, { roughness:0.5 })), 0, BODY_Y, 0, claude);
-  let bodyY = BODY_Y;
-  for (const x of [-0.12, 0.12]) ball(0.05, '#1f1e1d', x, 0.3, 0.29, body);
-  const bubbleEl = document.createElement('div');
-  bubbleEl.className = 'bubble3d';
-  const bubble = new CSS2DObject(bubbleEl);
-  bubble.position.set(0, 1.55, 0);
-  claude.add(bubble);
-  scene.add(claude);
-
-  // Swap the capsule for the Clawd mascot (viewer/clawd.stl). If it can't load, the capsule stays.
-  new STLLoader().load('/clawd.stl', geo => {
+  // ---------- the characters: Claude, and Codex once its first event arrives ----------
+  // Keep the capsule with eyes until the agent's own mesh is ready.
+  const mascots = {};
+  const chars = {};
+  // Project the artwork in the original Codex STL coordinates, before scaling.
+  function codexMaterial(geo) {
+    const pos = geo.attributes.position;
+    const uv = new THREE.BufferAttribute(new Float32Array(pos.count * 2), 2);
+    for (let i = 0; i < pos.count; i++) {
+      uv.setXY(i, 0.5 + pos.getX(i) / 104, 0.5 + pos.getY(i) / 104);
+    }
+    // Keep the reverse side and limbs solid blue.
+    for (let i = 0; i < pos.count; i += 3) {
+      if (Math.max(pos.getZ(i), pos.getZ(i+1), pos.getZ(i+2)) < 10) {
+        for (let j = i; j < i + 3; j++) uv.setXY(j, 0, 0);
+      }
+    }
+    geo.setAttribute('uv', uv);
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 1024;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#4979ef';
+    ctx.fillRect(0, 0, 1024, 1024);
+    ctx.translate(512, 512);
+    ctx.scale(1024 / 104, 1024 / 104);
+    ctx.fillStyle = '#14204b';
+    ctx.beginPath();
+    ctx.roundRect(-21.7, -23, 43.4, 31.5, 7);
+    ctx.fill();
+    function promptMark(x, y, scale, color) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.scale(scale, scale);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2.5;
+      ctx.lineCap = ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-13, -6);
+      ctx.lineTo(-6, 0);
+      ctx.lineTo(-13, 6);
+      ctx.stroke();
+      ctx.fillStyle = color;
+      ctx.fillRect(4, 2.8, 10, 2.5);
+      ctx.restore();
+    }
+    promptMark(0, -7, 1, '#94f5ff');
+    promptMark(0, 26, 0.56, '#f6f8ff');
+    const map = new THREE.CanvasTexture(canvas);
+    map.colorSpace = THREE.SRGBColorSpace;
+    return new THREE.MeshStandardMaterial({
+      map, roughness:0.72, emissive:0xffffff, emissiveMap:map, emissiveIntensity:0.28
+    });
+  }
+  function useMascot(ch) {
+    const mascot = mascots[ch.a];
+    if (!mascot) return;
+    const m = add(new THREE.Mesh(mascot.geo, mascot.material || mat(ch.color, { roughness:0.55 })), 0, 0, 0, ch.group);
+    ch.group.remove(ch.body);
+    ch.body = m;
+    ch.bodyY = 0;
+    ch.bubble.position.y = mascot.top + 0.45;
+  }
+  function char(a) {
+    if (chars[a]) return chars[a];
+    const color = (state.agents[a] || state.agents.claude).color, group = new THREE.Group();
+    const body = add(new THREE.Mesh(new THREE.CapsuleGeometry(0.32, 0.4, 8, 20), mat(color, { roughness:0.5 })), 0, BODY_Y, 0, group);
+    for (const x of [-0.12, 0.12]) ball(0.05, '#1f1e1d', x, 0.3, 0.29, body);
+    // the activity card hangs from this point above the head (placed each frame in placeCard)
+    const cardEl = document.createElement('div');
+    cardEl.className = 'card3d';
+    host.appendChild(cardEl);
+    const bubble = new THREE.Object3D();
+    bubble.position.set(0, 1.55, 0);
+    group.add(bubble);
+    scene.add(group);
+    const ch = chars[a] = { a, color, group, body, bodyY:BODY_Y, cardEl, bubble,
+                            current:'lounge', mode:'idle', walk:null, yaw:0 };
+    useMascot(ch);
+    if (cols) group.position.copy(spot(a, 'lounge'));
+    return ch;
+  }
+  const allChars = () => Object.values(chars);
+  function prepareMascot(agent, geo) {
+    const material = agent === 'codex' ? codexMaterial(geo) : null;
     // the STL is already Y-up with its face on +Z, matching the scene: just centre it on the floor
     geo.computeBoundingBox();
     const bb = geo.boundingBox, size = bb.getSize(new THREE.Vector3());
     const s = 1.0 / Math.max(size.x, size.z);   // 1 unit wide: fits the 1.2-wide corridors
     geo.translate(-(bb.min.x + bb.max.x) / 2, -bb.min.y, -(bb.min.z + bb.max.z) / 2);
     geo.scale(s, s, s);
-    const mascot = add(new THREE.Mesh(geo, mat(ACCENT, { roughness:0.55 })), 0, 0, 0, claude);
-    claude.remove(body);
-    body = mascot;
-    bodyY = 0;
-    bubble.position.y = size.y * s + 0.45;
-  }, undefined, () => {});
+    mascots[agent] = { geo, material, top:size.y * s };
+    if (chars[agent]) useMascot(chars[agent]);
+  }
+  const loader = new STLLoader();
+  loader.load('/clawd.stl', geo => prepareMascot('claude', geo));
+  loader.load('/codex.stl', geo => prepareMascot('codex', geo));
 
   // ---------- state & movement ----------
-  let current = state.current, mode = 'idle', walk = null, yaw = 0, cols = 0, resetDir = false, userMoved = false;
+  let cols = 0, resetDir = false, userMoved = false;
   controls.addEventListener('start', () => { userMoved = true; });
   const faceFor = id => id === 'lounge' ? 0 : -1.2;
-  function spot(id) {
-    const s = SPOT[id] || SPOT.default;
+  // Codex stands beside Claude so they don't overlap when they share a room
+  // (in the lounge: by the plant, since the sofa only fits one)
+  const SPOT_BY = { codex:{ lounge:[1.1, 0, -0.45], default:[-0.05, 0, 0.85] } };
+  function spot(a, id) {
+    const spots = SPOT_BY[a] || SPOT, s = spots[id] || spots.default;
     return new THREE.Vector3(s[0], F + s[1], s[2]).add(groups[id].position);
   }
   // Walking route: rooms are open at the front and right, so Claude backs out through its doorway,
@@ -1310,12 +1640,12 @@
   // and enters the target room the same way.
   const SPEED = 4, DOOR = [1.1, 1.5], VIA = { lounge:[[0.7, -0.7]] };   // VIA: steer round the coffee table
   const at = (id, x, z) => new THREE.Vector3(x, F, z).add(groups[id].position);
-  const approach = id => [at(id, ...DOOR), ...(VIA[id] || []).map(([x, z]) => at(id, x, z)), spot(id)];
-  function route(from, to) {
+  const approach = (who, id) => [at(id, ...DOOR), ...(VIA[id] || []).map(([x, z]) => at(id, x, z)), spot(who, id)];
+  function route(who, from, to) {
     const step = ROOM + GAP, a = groups[from].position, b = groups[to].position;
     const front = p => p.z + ROOM / 2 + GAP / 2;
     const ax = a.x + DOOR[0], bx = b.x + DOOR[0];
-    const pts = approach(from).reverse().slice(1);
+    const pts = approach(who, from).reverse().slice(1);
     pts.push(new THREE.Vector3(ax, F, front(a)));
     if (Math.abs(a.z - b.z) > 0.01) {
       const gaps = Array.from({ length:cols + 1 }, (_, c) => (c - cols / 2) * step);
@@ -1323,37 +1653,56 @@
       const gx = gaps.reduce((best, g) => cost(g) < cost(best) ? g : best);
       pts.push(new THREE.Vector3(gx, F, front(a)), new THREE.Vector3(gx, F, front(b)));
     }
-    pts.push(new THREE.Vector3(bx, F, front(b)), ...approach(to));
+    pts.push(new THREE.Vector3(bx, F, front(b)), ...approach(who, to));
     return pts;
   }
 
-  function place(id, animate, hurry) {
+  function place(a, id, animate, hurry) {
     if (!groups[id]) return 0;
-    const to = spot(id);
-    if (animate && !reduceMotion && id !== current && claude.position.distanceTo(to) > 0.01) {
-      const pts = [claude.position.clone(), ...route(current, id)], lens = [];
+    const ch = char(a), to = spot(a, id), pos = ch.group.position;
+    if (animate && !reduceMotion && id !== ch.current && pos.distanceTo(to) > 0.01) {
+      const pts = [pos.clone(), ...route(a, ch.current, id)], lens = [];
       for (let i = 1; i < pts.length; i++) lens.push(pts[i].distanceTo(pts[i - 1]));
       const total = lens.reduce((s, l) => s + l, 0);
       const dur = Math.min(total / SPEED, hurry ? 1.0 : 2.4) * 1000;   // long or hurried walks speed up
-      walk = { pts, lens, total, dur, t0:performance.now(), endYaw:faceFor(id) };
+      ch.walk = { pts, lens, total, dur, t0:performance.now(), endYaw:faceFor(id) };
     } else {
-      walk = null;
-      claude.position.copy(to);
-      yaw = faceFor(id);
+      ch.walk = null;
+      pos.copy(to);
+      ch.yaw = faceFor(id);
     }
-    current = id;
-    mode = id === 'lounge' ? 'idle' : 'working';
-    const room = state.rooms.find(r => r.id === id);
-    host.setAttribute('aria-label', `3D office. Claude is in the ${room.name.toLowerCase()}.`);
+    ch.current = id;
+    ch.mode = id === 'lounge' ? 'idle' : 'working';
+    // light up every occupied room, in the colour of whoever is there (Claude's if both are)
+    const lit = {};
+    for (const c of allChars()) lit[c.current] ||= c.color;
     for (const k of ids) {
-      const on = k === id, m = floors[k].material;
-      m.emissive.set(on ? ACCENT : '#000');
-      m.emissiveIntensity = on ? 0.3 : 0;
-      tags[k].classList.toggle('active', on);
+      const m = floors[k].material;
+      m.emissive.set(lit[k] || '#000');
+      m.emissiveIntensity = lit[k] ? 0.3 : 0;
+      tags[k].classList.toggle('active', !!lit[k]);
     }
-    return walk ? walk.dur : 0;
+    const roomName = r => state.rooms.find(x => x.id === r).name.toLowerCase();
+    host.setAttribute('aria-label', '3D office. ' +
+      allChars().map(c => `${state.agents[c.a].name} is in the ${roomName(c.current)}.`).join(' '));
+    return ch.walk ? ch.walk.dur : 0;
   }
-  const say = text => { bubbleEl.textContent = text || ''; };
+  const card = (a, node) => { char(a).cardEl.replaceChildren(...(node ? [node] : [])); };
+  // Keep the card's bottom edge just above the character's head, sliding it back inside the box
+  // near the edges. If it has to cover the character to fit, the pointer is hidden.
+  const headPos = new THREE.Vector3();
+  function placeCard(who, w, h) {
+    const cardEl = who.cardEl, c = cardEl.firstChild;
+    if (!c) return;
+    who.bubble.getWorldPosition(headPos).project(camera);
+    const ax = (headPos.x + 1) / 2 * w, ay = (1 - headPos.y) / 2 * h;
+    const cw = c.offsetWidth, ch = c.offsetHeight, m = 6;
+    const left = Math.min(Math.max(ax - cw / 2, m), Math.max(m, w - cw - m));
+    const want = ay - ch - 8, top = Math.min(Math.max(want, m), Math.max(m, h - ch - m));
+    cardEl.style.transform = `translate(${Math.round(left)}px, ${Math.round(top)}px)`;
+    c.style.setProperty('--px', Math.min(Math.max(ax - left, 12), cw - 12) + 'px');
+    c.classList.toggle('nopoint', Math.abs(top - want) > 1 || headPos.z > 1);
+  }
   const count = (id, n) => { if (tags[id]) tags[id].querySelector('.n').textContent = n ? '· ' + n : ''; };
 
   // ---------- layout: 5×2 rooms on wide screens, 2×5 on narrow ones ----------
@@ -1362,6 +1711,7 @@
     if (!w || !h) return;
     renderer.setSize(w, h);
     labels.setSize(w, h);
+    host.style.setProperty('--hosth', h + 'px');
     camera.aspect = w / h;
     const c = w < 640 ? 2 : 5, rows = Math.ceil(ids.length / c), step = ROOM + GAP;
     const changed = c !== cols;
@@ -1369,8 +1719,7 @@
       cols = c;
       ids.forEach((id, i) => groups[id].position.set((i % c - (c - 1) / 2) * step, 0, (Math.floor(i / c) - (rows - 1) / 2) * step));
       base.scale.set(c * step + GAP, 0.3, rows * step + GAP);
-      walk = null;
-      claude.position.copy(spot(current));
+      for (const ch of allChars()) { ch.walk = null; ch.group.position.copy(spot(ch.a, ch.current)); }
     }
     // Until the user rotates the view, tilt the camera down (49° up to 64°) as the box gets taller
     // than the floor, so the floor fills the height instead of leaving empty bands above and below.
@@ -1396,37 +1745,56 @@
     requestAnimationFrame(tick);
     if (!host.offsetParent) return;   // 2D view: don't render
     const t = now / 1000;
+    for (const ch of allChars()) step(ch, now, t);
+    const anyIn = id => allChars().some(ch => ch.current === id);
+    const speed = anyIn('terminal') ? 14 : 3;
+    for (const l of leds) l.material.emissiveIntensity = Math.sin(t * speed + l.userData.p) > 0 ? 1.6 : 0.15;
+    // the TV is on while Claude relaxes in the lounge, with slowly shifting colours; dim otherwise
+    if (tv) {
+      if (chars.claude && chars.claude.current === 'lounge') {
+        const s = reduceMotion ? 0 : t;
+        tv.material.emissive.setHSL(0.58 + 0.08 * Math.sin(s * 0.7), 0.6, 0.4 + 0.08 * Math.sin(s * 1.3));
+        tv.material.emissiveIntensity = 1.1 + (reduceMotion ? 0 : Math.sin(s * 7) * 0.08);
+      } else {
+        tv.material.emissiveIntensity = 0.15;
+      }
+    }
+    controls.update();
+    renderer.render(scene, camera);
+    labels.render(scene, camera);
+    for (const ch of allChars()) placeCard(ch, host.clientWidth, host.clientHeight);
+  }
+
+  // one frame of one character: follow its walk, then waddle, bob or breathe
+  function step(ch, now, t) {
+    const { walk, body, group } = ch;
     let gait = 0, walking = false;
     if (walk) {
-      // ease in and out over the whole route, then find the segment Claude is on
+      // ease in and out over the whole route, then find the segment the character is on
       const k = Math.min(1, (now - walk.t0) / walk.dur), e = k * k * (3 - 2 * k);
       let d = e * walk.total, i = 0;
       while (i < walk.lens.length - 1 && d > walk.lens[i]) d -= walk.lens[i++];
       const p0 = walk.pts[i], p1 = walk.pts[i + 1];
-      claude.position.lerpVectors(p0, p1, walk.lens[i] ? Math.min(1, d / walk.lens[i]) : 1);
-      if (p1.x !== p0.x || p1.z !== p0.z) yaw = Math.atan2(p1.x - p0.x, p1.z - p0.z);
+      group.position.lerpVectors(p0, p1, walk.lens[i] ? Math.min(1, d / walk.lens[i]) : 1);
+      if (p1.x !== p0.x || p1.z !== p0.z) ch.yaw = Math.atan2(p1.x - p0.x, p1.z - p0.z);
       gait = e * walk.total * 5.5;   // step phase follows distance, so fast walks take quicker steps
       walking = true;
-      if (k >= 1) { yaw = walk.endYaw; walk = null; }
+      if (k >= 1) { ch.yaw = walk.endYaw; ch.walk = null; }
     }
     // waddle while walking: bob up and rock side to side with each step
     const bob = walking ? Math.abs(Math.sin(gait)) * 0.08
-              : mode === 'working' ? Math.abs(Math.sin(t * 6)) * 0.06 : 0;
-    body.position.y = bodyY + bob;
+              : ch.mode === 'working' ? Math.abs(Math.sin(t * 6)) * 0.06 : 0;
+    body.position.y = ch.bodyY + bob;
     body.rotation.z += ((walking ? Math.sin(gait) * 0.14 : 0) - body.rotation.z) * 0.3;
-    body.scale.y = mode === 'idle' && !walking ? 1 + Math.sin(t * 2) * 0.02 : 1;
-    const d = yaw - claude.rotation.y;
-    claude.rotation.y += Math.atan2(Math.sin(d), Math.cos(d)) * (walking ? 0.25 : 0.15);
-    const speed = current === 'terminal' ? 14 : 3;
-    for (const l of leds) l.material.emissiveIntensity = Math.sin(t * speed + l.userData.p) > 0 ? 1.6 : 0.15;
-    controls.update();
-    renderer.render(scene, camera);
-    labels.render(scene, camera);
+    body.scale.y = ch.mode === 'idle' && !walking ? 1 + Math.sin(t * 2) * 0.02 : 1;
+    const d = ch.yaw - group.rotation.y;
+    group.rotation.y += Math.atan2(Math.sin(d), Math.cos(d)) * (walking ? 0.25 : 0.15);
   }
 
   // ---------- hook into the page ----------
-  window.view3d = { place, say, count };
+  window.view3d = { place, card, count };
   document.body.classList.add('has3d');
+  for (const s of state.chars) char(s.a);   // positioned by layout(), then moved to their rooms by setFlat()
   layout();
   new ResizeObserver(layout).observe(host);
   const viewBtn = document.getElementById('view'), resetBtn = document.getElementById('resetview');
@@ -1446,7 +1814,7 @@
   viewBtn.hidden = false;
   viewBtn.onclick = () => setFlat(!document.body.classList.contains('flat'));
   setFlat(flat);
-  say(state.bubble);
+  for (const s of state.chars) card(s.a, s.card ? s.card.cloneNode(true) : null);
   for (const id of ids) count(id, state.counts[id]);
   requestAnimationFrame(tick);
 </script>

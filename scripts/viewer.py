@@ -12,6 +12,7 @@ import subprocess
 import threading
 import time
 import webbrowser
+import codex_chat
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from datetime import datetime
 from urllib.parse import urlparse, parse_qs, unquote
@@ -19,7 +20,8 @@ from urllib.parse import urlparse, parse_qs, unquote
 HERE = os.path.dirname(os.path.abspath(__file__))
 PLUGIN_ROOT = os.path.normpath(os.path.join(HERE, ".."))
 PAGE = os.path.join(PLUGIN_ROOT, "viewer", "index.html")
-MASCOT = os.path.join(PLUGIN_ROOT, "viewer", "clawd.stl")
+MASCOTS = {"/" + name: os.path.join(PLUGIN_ROOT, "viewer", name)
+           for name in ("clawd.stl", "codex.stl")}
 LOG_FILE = os.path.join(os.path.expanduser("~"), ".claude", "activity-feed", "events.jsonl")
 MODES = {"default", "acceptEdits", "auto", "plan"}
 # Claude Code saves each session as ~/.claude/projects/<folder, non-alphanumerics as "-">/<id>.jsonl
@@ -512,8 +514,8 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/":
             with open(PAGE, "rb") as f:
                 self.send(200, f.read(), "text/html; charset=utf-8")
-        elif url.path == "/clawd.stl" and os.path.exists(MASCOT):
-            with open(MASCOT, "rb") as f:
+        elif url.path in MASCOTS and os.path.isfile(MASCOTS[url.path]):
+            with open(MASCOTS[url.path], "rb") as f:
                 self.send(200, f.read(), "model/stl")
         elif url.path.startswith("/image/") and url.path[7:].isdigit():
             path = image_path(int(url.path[7:]))
@@ -526,6 +528,14 @@ class Handler(BaseHTTPRequestHandler):
             events, total = read_events(since_param(url))
             body = json.dumps({"events": events, "next": total}).encode()
             self.send(200, body, "application/json")
+        elif url.path == "/codex/chat":
+            data = codex.snapshot(since_param(url))
+            self.send(200, json.dumps(data).encode(), "application/json")
+        elif url.path in ("/codex/projects", "/codex/sessions"):
+            key = url.path.split("/")[-1]
+            folder = parse_qs(url.query).get("cwd", [""])[0] if key == "sessions" else None
+            data = codex_chat.listing(folder) if folder != "" else []
+            self.send(200, json.dumps({key: data}).encode(), "application/json")
         elif url.path == "/chat":
             with lock:
                 body = json.dumps({"messages": chat[since_param(url):], "next": len(chat),
@@ -565,7 +575,17 @@ class Handler(BaseHTTPRequestHandler):
             body = None
         if not isinstance(body, dict):
             return self.send(400, b'{"error": "Bad request."}', "application/json")
-        if url.path == "/ask":
+        if url.path == "/codex/ask":
+            prompt = str(body.get("prompt", "")).strip()
+            images = [image_path(int(n)) for n in dict.fromkeys(IMAGE_LABEL.findall(prompt))]
+            err = codex.start(prompt, body.get("mode"), images)
+        elif url.path == "/codex/stop":
+            err = codex.stop(kill_tree)
+        elif url.path == "/codex/new":
+            err = codex.reset()
+        elif url.path in ("/codex/cwd", "/codex/resume"):
+            err = codex.reset(body.get("path"), body.get("session"))
+        elif url.path == "/ask":
             prompt = str(body.get("prompt", "")).strip()
             mode = body.get("mode") if body.get("mode") in MODES else "default"
             err = start_claude(prompt, mode) if prompt else "Type something first."
@@ -587,23 +607,34 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
+    global codex
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--cwd", default=os.getcwd(), help="folder Claude works in when you ask from the page")
     ap.add_argument("--no-open", action="store_true")
+    ap.add_argument("--no-codex", action="store_true", help="don't follow Codex sessions")
     args = ap.parse_args()
     run["cwd"] = os.path.abspath(os.path.expanduser(args.cwd))
+    codex = codex_chat.CodexChat(run["cwd"])
     server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
     url = f"http://localhost:{args.port}"
     print(f"Activity feed: {url}  (Ctrl+C to stop)")
-    print(f"Prompts from the page run Claude in: {run['cwd']}")
+    print(f"Claude and Codex chats start in: {run['cwd']}")
     prefetch_skills(run["cwd"])  # so the chat box's "/" menu is ready when you first need it
+    if not args.no_codex:
+        try:
+            from codex_watcher import start_in_background, SESSIONS
+            if start_in_background():
+                print(f"Following Codex sessions in: {SESSIONS}")
+        except Exception as exc:  # the office still works for Claude without it
+            print(f"Codex watcher not started: {exc}")
     if not args.no_open:
         webbrowser.open(url)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         stop_claude()
+        codex.stop(kill_tree)
 
 
 if __name__ == "__main__":
