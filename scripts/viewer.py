@@ -22,6 +22,9 @@ PLUGIN_ROOT = os.path.normpath(os.path.join(HERE, ".."))
 PAGE = os.path.join(PLUGIN_ROOT, "viewer", "index.html")
 MASCOTS = {"/" + name: os.path.join(PLUGIN_ROOT, "viewer", name)
            for name in ("clawd.stl", "codex.stl")}
+# the page's JavaScript modules, viewer/js/<name>.js (plain names only, so no path can escape the folder)
+SCRIPTS_DIR = os.path.join(PLUGIN_ROOT, "viewer", "js")
+SCRIPT_PATH = re.compile(r"^/js/([A-Za-z0-9_-]+\.js)$")
 LOG_FILE = os.path.join(os.path.expanduser("~"), ".claude", "activity-feed", "events.jsonl")
 MODES = {"default", "acceptEdits", "auto", "plan"}
 # Claude Code saves each session as ~/.claude/projects/<folder, non-alphanumerics as "-">/<id>.jsonl
@@ -539,6 +542,12 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/":
             with open(PAGE, "rb") as f:
                 self.send(200, f.read(), "text/html; charset=utf-8")
+        elif SCRIPT_PATH.match(url.path):
+            path = os.path.join(SCRIPTS_DIR, SCRIPT_PATH.match(url.path).group(1))
+            if not os.path.isfile(path):
+                return self.send(404, b"not found", "text/plain")
+            with open(path, "rb") as f:
+                self.send(200, f.read(), "text/javascript; charset=utf-8")
         elif url.path in MASCOTS and os.path.isfile(MASCOTS[url.path]):
             with open(MASCOTS[url.path], "rb") as f:
                 self.send(200, f.read(), "model/stl")
