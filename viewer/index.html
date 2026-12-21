@@ -202,9 +202,9 @@
   #cwdbar { display:flex; flex-wrap:wrap; gap:6px 10px; align-items:center; padding:0 12px 10px;
             color:var(--muted); font-size:12px; }
   #cwd { word-break:break-all; }
-  #cwdform { display:flex; flex-wrap:wrap; gap:8px; flex-basis:100%; align-items:center; padding-top:4px; }
+  #cwdform { display:flex; flex-wrap:wrap; gap:8px; flex-basis:100%; min-width:0; max-width:100%; align-items:center; padding-top:4px; }
   #cwdform label { display:flex; gap:6px; align-items:center; flex:1 1 300px; min-width:0; color:var(--fg); }
-  #cwdinput, #sessionpick { flex:1; min-width:0; }
+  #cwdinput, #sessionpick { flex:1; width:0; min-width:0; text-overflow:ellipsis; }
 
   /* ---------- wide screens: office and chat side by side, both fitting the window,
      so you can watch Claude work while you talk to it ---------- */
