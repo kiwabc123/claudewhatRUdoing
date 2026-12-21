@@ -12,12 +12,11 @@ export const ROOMS = [
     tools:['Bash','BashOutput','KillShell','KillBash','PowerShell','Monitor'] },
   { id:'web',      icon:'🌐', name:'Internet café',  what:'Reading web pages',
     tools:['WebFetch'] },
-  { id:'meeting',  icon:'🗂️', name:'Planning room',  what:'Plans, to-dos, helpers',
+  // the rarely used kinds of work share one station: plans and helpers, asking you,
+  // connectors, and any tool not listed elsewhere
+  { id:'meeting',  icon:'🗂️', name:'Helpers',        what:'Plans, helpers, asking you, other tools',
     tools:['TodoWrite','TaskCreate','TaskUpdate','TaskList','TaskGet','Task','Agent',
-           'EnterPlanMode','ExitPlanMode','Skill','SendMessage'] },
-  { id:'phone',    icon:'📞', name:'Phone booth',    what:'Asking you / connectors',
-    tools:['AskUserQuestion'], prefix:'mcp__' },
-  { id:'workshop', icon:'🧰', name:'Workshop',       what:'Other tools' },
+           'EnterPlanMode','ExitPlanMode','Skill','SendMessage','AskUserQuestion'], prefix:'mcp__' },
   { id:'lounge',   icon:'☕', name:'Lounge',         what:'Done, waiting for you' },
 ];
 
@@ -29,7 +28,7 @@ export function roomFor(e) {
     if (r.tools && r.tools.includes(t)) return r.id;
     if (r.prefix && t.startsWith(r.prefix)) return r.id;
   }
-  return 'workshop';
+  return 'meeting';
 }
 export const roomOf = e => ROOMS.find(r => r.id === roomFor(e));
 

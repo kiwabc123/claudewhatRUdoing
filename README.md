@@ -26,7 +26,13 @@ Needs Python 3 (no extra packages). On Windows, if `python3` isn't found, change
 
 ## 3D office
 
-The office is drawn as a 3D diorama (Three.js, loaded from a CDN): drag to rotate, scroll to zoom. Claude (the Clawd mascot, `viewer/clawd.stl`) walks to the room for each tool it uses, and Codex (`viewer/codex.stl`) joins with its first action. When they're done they sit side by side on the lounge sofa. To use a different model, replace the file with any Y-up STL facing +Z.
+The office is drawn as a 3D diorama (Three.js, loaded from a CDN): drag to rotate, scroll to zoom. Six stations (front desk, search, helpers, internet café, server room, lounge) stand in a U round a **code city** in the middle, joined by one walkway. Each block in the city is a file Claude or Codex read or changed since the log was last cleared, grouped into up to 8 districts cut from the project's folders. Blocks are taller the more the file was changed (compared with the busiest file), orange if changed and blue if only read in the last 15 minutes, fading to grey after that; a small square on the roof shows who changed it last. The three most recent files are labelled. Hover a block to see its file, or click it to find that file in the activity log. Claude (the Clawd mascot, `viewer/clawd.stl`) walks to the station for each tool it uses, or to the block of the file it reads or edits, which glows while it works there. Codex (`viewer/codex.stl`) joins with its first action. When they're done they sit side by side on the lounge sofa.
+
+The props show what's happening too: the server rack's status strip sweeps while a command runs, turns green when it worked, and goes red with smoke when it failed; the magnifying glass spins during a search; the laptop flickers while a web page loads; the phone rings while Claude waits for your answer; the bell bounces when a request comes in; and a finished edit floats its "+added −removed" up from the file's block. So the 3D cards are short by default; **Card details** shows the diff and command output again.
+
+**Replay a request** under the office steps through an earlier request: play, pause, step, or drag the slider, at 1×, 3× or 8×. It moves by steps rather than real time, so long pauses don't drag. The live feed waits meanwhile; **Back to live** (or Esc) returns.
+
+The 3D view redraws every frame only while something moves (a walk, a running command, you dragging the view); otherwise about 4 times a second, which keeps its CPU use low. To use a different model, replace the file with any Y-up STL facing +Z.
 
 **2D view** in the header switches to flat room cards. The page falls back to them automatically when it's offline or WebGL isn't available.
 
@@ -91,6 +97,8 @@ viewer/
     main.js               starts the page; switches the chat between Claude and Codex
     rooms.js              rooms, which tools go where, the two characters
     office2d.js           2D rooms and characters
+    files.js              files read or changed, for the 3D code city
+    replay.js             replaying an earlier request step by step
     office3d.js           3D office (loads on its own, so the page works without it)
     movement.js, cards.js each character's walking queue and activity card
     events.js, log.js     reading events; the activity log, search and filter

@@ -2,6 +2,7 @@
 // Every move is passed on to the 3D view (office3d.js) through window.view3d when it has loaded.
 import { $ } from './util.js';
 import { ROOMS, AGENTS } from './rooms.js';
+import { files } from './files.js';
 
 const office = $('office');
 const roomEl = {};
@@ -26,14 +27,15 @@ export function char(a) {
   el.innerHTML = '<div class="bubble"></div><div class="body"></div>';
   el.querySelector('.body').textContent = AGENTS[a].glyph;
   office.appendChild(el);
-  return chars[a] = { a, el, bubble:el.querySelector('.bubble'), current:'lounge', x:0,
+  return chars[a] = { a, el, bubble:el.querySelector('.bubble'), current:'lounge', file:null, x:0,
                       queue:[], nextStepAt:0, shownKey:null };
 }
 char('claude');
 export const allChars = () => Object.values(chars);
 
-// returns how long the 3D walk takes (ms), so the next stop can wait for it
-export function place(a, id, animate, hurry) {
+// returns how long the 3D walk takes (ms), so the next stop can wait for it;
+// file: the file being read or edited, if any (the 3D view walks to its block)
+export function place(a, id, animate, hurry, file = null) {
   const c = char(a), el = c.el;
   const room = roomEl[id], o = office.getBoundingClientRect(), b = room.getBoundingClientRect();
   const x = b.left - o.left + b.width - 56 + (AGENTS[a].dx || 0), y = b.top - o.top + b.height - 56;
@@ -49,9 +51,10 @@ export function place(a, id, animate, hurry) {
     el.classList.toggle('working', id !== 'lounge');
   }
   c.current = id;
+  c.file = file;
   const here = new Set(allChars().map(c => c.current));
   for (const k in roomEl) roomEl[k].classList.toggle('active', here.has(k));
-  return window.view3d ? window.view3d.place(a, id, animate, hurry) : 0;
+  return window.view3d ? window.view3d.place(a, id, animate, hurry, file) : 0;
 }
 
 // the 2D card is centred on its character; slide it sideways so it stays inside the office
@@ -76,8 +79,8 @@ export function setCount(id) {
 }
 
 // read by the 3D view when it loads
-window.officeState = () => ({ rooms:ROOMS, counts, agents:AGENTS,
-  chars:allChars().map(c => ({ a:c.a, current:c.current, card:c.bubble.firstChild })) });
-const refresh = () => { for (const c of allChars()) { place(c.a, c.current, false); fit2d(c); } };
+window.officeState = () => ({ rooms:ROOMS, counts, agents:AGENTS, files:[...files.values()],
+  chars:allChars().map(c => ({ a:c.a, current:c.current, file:c.file, card:c.bubble.firstChild })) });
+const refresh = () => { for (const c of allChars()) { place(c.a, c.current, false, false, c.file); fit2d(c); } };
 window.officeRefresh = refresh;
 addEventListener('resize', refresh);

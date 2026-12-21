@@ -21,7 +21,8 @@ export function md(text) {
       const buf = [];
       for (i++; i < lines.length && !/^```/.test(lines[i]); i++) buf.push(lines[i]);
       i++;
-      out.push('<pre><code>' + esc(buf.join('\n')) + '</code></pre>');
+      out.push('<div class="codeblock"><button type="button" class="copycode" aria-label="Copy code">Copy</button>' +
+               '<pre><code>' + esc(buf.join('\n')) + '</code></pre></div>');
     } else if (/^#{1,6}\s/.test(l)) {
       out.push('<p class="h">' + inline(l.replace(/^#+\s*/, '')) + '</p>'); i++;
     } else if (/^>/.test(l)) {
@@ -52,6 +53,43 @@ export function md(text) {
   }
   return out.join('');
 }
+
+// ---------- the Copy button on code blocks ----------
+// One listener for every code block, including ones added later. The page is served from
+// localhost, so the clipboard API is available; the textarea is a fallback for older browsers.
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch (e) {}
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.style.cssText = 'position:fixed; opacity:0';
+  document.body.append(ta);
+  ta.select();
+  let ok = false;
+  try { ok = document.execCommand('copy'); } catch (e) {}
+  ta.remove();
+  return ok;
+}
+document.addEventListener('click', async ev => {
+  const btn = ev.target.closest && ev.target.closest('.copycode');
+  if (!btn) return;
+  const code = btn.parentNode.querySelector('pre');
+  const ok = code && await copyText(code.textContent);
+  btn.textContent = ok ? 'Copied' : 'Copy failed';
+  btn.classList.toggle('done', !!ok);
+  clearTimeout(btn._t);
+  btn._t = setTimeout(() => { btn.textContent = 'Copy'; btn.classList.remove('done'); }, 1500);
+});
+const copyCss = document.createElement('style');
+copyCss.textContent = `
+  .codeblock { position:relative; }
+  .codeblock pre { padding-right:64px; }
+  .codeblock .copycode { position:absolute; top:6px; right:6px; z-index:1; padding:2px 8px; font-size:11px;
+    border-radius:6px; border:1px solid var(--line, #444); background:var(--panel, #262624); color:var(--muted, #aaa);
+    cursor:pointer; opacity:.85; }
+  .codeblock .copycode:hover, .codeblock .copycode:focus-visible { opacity:1; color:var(--text, #eee); }
+  .codeblock .copycode.done { color:#4caf7d; border-color:#4caf7d; }
+`;
+document.head.appendChild(copyCss);
 
 // same pattern as IMAGE_LABEL in viewer.py; no "#", so Claude Code's own "[Image #1]" is left alone
 const IMAGE_LABEL = /\[Image (\d+)(?::[^\]\n]*)?\]/g;

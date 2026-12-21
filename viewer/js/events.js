@@ -4,6 +4,8 @@ import { $, oneAtATime } from './util.js';
 import { roomFor, agentOf } from './rooms.js';
 import { counts, setCount, char, allChars, place } from './office2d.js';
 import { trackCard, showCard, clearCards } from './cards.js';
+import { trackFile, clearFiles } from './files.js';
+import { remember, replay, stopReplay, clearHistory } from './replay.js';
 import { setNow, setConnected } from './status.js';
 import { rows, openGroup, groups, dayKey, newGroup, updateGroup, settle, newRow, setRowStatus,
          applyFilter, clearLog } from './log.js';
@@ -11,6 +13,7 @@ import { rows, openGroup, groups, dayKey, newGroup, updateGroup, settle, newRow,
 let next = 0, firstLoad = true;
 
 function render(e) {
+  remember(e);                                       // kept for replays
   const rid = roomFor(e);
   let g = openGroup[e.session];
   if (e.status === 'prompt') {
@@ -35,11 +38,12 @@ function render(e) {
 
   // move on start of an action, a prompt, a failure, or finishing;
   // a finished action only refreshes its card if that card is showing
-  const a = agentOf(e), c = char(a), key = trackCard(e);
+  // reads and edits also name the file, so the 3D view can walk to its block in the code city
+  const a = agentOf(e), c = char(a), key = trackCard(e), file = trackFile(e, rid);
   if (e.status !== 'done') {
-    if (firstLoad) { c.current = rid; showCard(a, key); }
-    else c.queue.push({ room: rid, key });
-  } else if (key && key === c.shownKey) showCard(a, key);
+    if (firstLoad) { c.current = rid; c.file = file; showCard(a, key); }
+    else c.queue.push({ room: rid, key, file });
+  } else if (key && key === c.shownKey && !replay.on) showCard(a, key);
 }
 
 async function poll() {
@@ -50,7 +54,7 @@ async function poll() {
     d.events.forEach(render);
     next = d.next;
     if (firstLoad) {
-      for (const c of allChars()) place(c.a, c.current, false);
+      for (const c of allChars()) place(c.a, c.current, false, false, c.file);
       // keep the newest 3 requests open, but only today's
       const today = dayKey(Date.now() / 1000);
       groups.forEach((g, i) => { if (i < groups.length - 3 || g.day.key !== today) g.el.open = false; });
@@ -68,9 +72,12 @@ async function poll() {
 
 function reset() {
   next = 0;
+  stopReplay(false);
+  clearHistory();
   clearLog();
   for (const k in counts) { counts[k] = 0; setCount(k); }
   clearCards();
+  clearFiles();
   for (const c of allChars()) { c.queue.length = 0; showCard(c.a, null); place(c.a, 'lounge', true); }
 }
 

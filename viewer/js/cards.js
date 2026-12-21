@@ -9,20 +9,30 @@ const cards = new Map();
 
 export function trackCard(e) {
   if (e.status === 'finished') return null;
-  const key = e.status === 'prompt' ? 'prompt:' + e.ts : e.id || 'ts:' + e.ts;
+  const key = cardKeyOf(e);
   const old = cards.get(key);
   cards.delete(key);                                   // re-insert: newest last, oldest pruned
-  cards.set(key, old ? { ...old, ...e, tool:old.tool || e.tool, info:{ ...old.info, ...e.info } }
-                     : { ...e, info:{ ...e.info } });
+  cards.set(key, mergeCard(old, e));
   if (cards.size > 300) cards.delete(cards.keys().next().value);
   return key;
 }
 
 export function showCard(a, key) {
   char(a).shownKey = key;
-  const c = key && cards.get(key);
-  setBubble(a, c ? buildCard(c) : null);
+  showCardData(a, (key && cards.get(key)) || null);
 }
+
+// show a card built from an action's merged events (also used by replays), and tell the
+// 3D office what the character is doing, so the props there can show it too
+export function showCardData(a, c) {
+  setBubble(a, c ? buildCard(c) : null);
+  if (window.view3d && window.view3d.activity) window.view3d.activity(a, c, c ? roomOf(c).id : null);
+}
+
+// the key an event's card is kept under: its action's id, or its prompt
+export const cardKeyOf = e => e.status === 'prompt' ? 'prompt:' + e.ts : e.id || 'ts:' + e.ts;
+export const mergeCard = (old, e) => old ? { ...old, ...e, tool:old.tool || e.tool, info:{ ...old.info, ...e.info } }
+                                         : { ...e, info:{ ...e.info } };
 
 export const clearCards = () => cards.clear();
 
