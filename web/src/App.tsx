@@ -1,46 +1,24 @@
 import { useEffect } from 'react';
+import { startLegacy } from './legacy';
+import { Header } from './components/Header';
+import { Toolbar } from './components/Toolbar';
+import { Workspace } from './components/Workspace';
 
-// Stage 1 of the move to React: React renders the page's markup, then the original page code in
-// ./legacy (plain ES modules that find their elements by id) takes over, exactly as before.
-// App has no state, so it never re-renders over what that code changes. Later stages replace
-// those modules with components one panel at a time.
-let started = false;
-async function startLegacy() {
-  if (started) return;
-  started = true;
-  await import('./legacy/main.js');
-  await import('./legacy/workspace.js');
-  // the 3D office is optional: if it fails, the 2D rooms stay
-  try {
-    await import('./legacy/office3d.js');
-  } catch (err) {
-    console.error('3D office failed to load', err);
-  }
-}
+// The move to React goes a panel at a time. The header, toolbar (with the agents' badges) and the
+// Workspace dialog are components; the rest is still markup here that the original page code in
+// ./legacy (plain ES modules that find their elements by id) runs after the first render.
+// App itself has no state, so it never re-renders over what that code changes: components that
+// change read the shared store (./store) themselves.
 
 export function App() {
   useEffect(() => { startLegacy(); }, []);
   return (
     <>
-      <header>
-        <span className="dot" id="live" title="Not connected to the viewer"></span>
-        <h1>Claude's office</h1>
-        <p id="now" className="idle" role="status">Waiting for activity</p>
-        <button id="clear">Clear log</button>
-      </header>
+      <Header />
 
       <div id="stage">
         <div id="officecol">
-          <div id="officebar">
-            <button id="workspaceOpen" aria-haspopup="dialog">Workspace</button>
-            <button id="view" hidden>2D view</button>
-            <button id="resetview" hidden>Reset view</button>
-            <div id="agentStates" role="status" aria-label="Agent activity">
-              <span id="state-claude">Claude · Connecting</span>
-              <span id="state-codex">Codex · Connecting</span>
-            </div>
-            <span id="legend">Numbers count the actions in each room since the log was last cleared.</span>
-          </div>
+          <Toolbar />
           <div id="office3d" role="img" aria-label="3D office"></div>
           <div id="office"></div>
         </div>
@@ -117,14 +95,7 @@ export function App() {
       <div id="nomatch" hidden>Nothing in the log matches this search or filter.</div>
       <div id="feed"></div>
 
-      <dialog id="workspace" aria-label="Agent workspace">
-        <nav aria-label="Workspace views">
-          <button id="wsChats">Chats</button><button id="wsBoard">Tasks</button>
-          <button id="wsMonitor">Usage &amp; research</button><button id="workspaceClose">Close</button>
-        </nav>
-        <div id="wsNotice" role="status"></div>
-        <div id="wsContent"></div>
-      </dialog>
+      <Workspace />
     </>
   );
 }

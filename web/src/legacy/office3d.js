@@ -189,6 +189,7 @@ const lamps = ['desk','lounge','web'].map(id => {
   return light;
 });
 let screenBoost = 0;
+const lighting = { value:'auto' };   // auto, day, sunset or night: set by the toolbar through view3d.setLighting
 function updateLighting() {
   const [a,b,t] = lightingAt(lighting.value, new Date());
   const mix = i => THREE.MathUtils.lerp(a[i], b[i], t);
@@ -1052,47 +1053,30 @@ function focusAgent(a) {
   camera.position.copy(controls.target).addScaledVector(direction, 9);
   controls.update();
 }
-window.view3d = { place, card, count, file, clearFiles, activity, focusAgent };
-document.body.classList.add('has3d');
-for (const f of state.files) file(f);      // files read or changed before this view loaded
-for (const s of state.chars) char(s.a);   // moved to their stations by setFlat() below
-layout();
-new ResizeObserver(layout).observe(host);
-const viewBtn = document.getElementById('view'), resetBtn = document.getElementById('resetview');
+// The toolbar (<Toolbar> in React) owns the view settings and saves them; it calls these.
 // The props show most of what's happening, so 3D cards are short by default: no diff or command
 // output (the 2D cards keep them). "Card details" brings them back.
-const detailBtn = document.createElement('button');
-detailBtn.id = 'carddetail';
-resetBtn.after(detailBtn);
-const lighting = document.createElement('select');
-lighting.setAttribute('aria-label', 'Office lighting');
-lighting.title = 'Auto uses local time. Sunset starts at 5 PM and night begins at 6 PM.';
-for (const mode of ['Auto','Day','Sunset','Night']) lighting.add(new Option(mode, mode.toLowerCase()));
-detailBtn.after(lighting);
-const lightingKey = 'activity-feed-lighting';
-try {
-  const saved = localStorage.getItem(lightingKey);
-  if (['day','sunset','night'].includes(saved)) lighting.value = saved;
-} catch {}
-lighting.onchange = () => {
+const setDetail = on => { document.body.classList.toggle('carddetail', on); wake = true; };
+const setLighting = mode => { lighting.value = mode; updateLighting(); };
+const resetView = () => { controls.target.set(0, 0, CZ); resetDir = true; layout(); };
+let flat = false;
+function setFlat(f) {
+  flat = f;
+  document.body.classList.toggle('flat', f);
   updateLighting();
-  try { localStorage.setItem(lightingKey, lighting.value); } catch {}
-};
+  window.officeRefresh();
+}
+window.view3d = { place, card, count, file, clearFiles, activity, focusAgent,
+                  setFlat, setDetail, setLighting, resetView };
+document.body.classList.add('has3d');
+for (const f of state.files) file(f);      // files read or changed before this view loaded
+for (const s of state.chars) char(s.a);   // moved to their stations when the toolbar calls setFlat()
+layout();
+new ResizeObserver(layout).observe(host);
 setInterval(() => {
   if (lighting.value === 'auto' && !document.hidden && !flat) updateLighting();
 }, 10000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) updateLighting(); });
-const setDetail = on => {
-  document.body.classList.toggle('carddetail', on);
-  detailBtn.textContent = on ? 'Short cards' : 'Card details';
-  detailBtn.setAttribute('aria-pressed', String(on));
-  try { localStorage.setItem('activity-feed-carddetail', on ? '1' : '0'); } catch (e) {}
-  wake = true;
-};
-let detail = false;
-try { detail = localStorage.getItem('activity-feed-carddetail') === '1'; } catch (e) {}
-setDetail(detail);
-detailBtn.onclick = () => setDetail(!document.body.classList.contains('carddetail'));
 const cardCss = document.createElement('style');
 cardCss.textContent = `
   body:not(.carddetail) .card3d .card pre:not(.cmd) { display:none; }
@@ -1102,25 +1086,6 @@ cardCss.textContent = `
   #office3d .label3d.pop3d.failed { color:#d9534f; border-color:#d9534f; }
 `;
 document.head.appendChild(cardCss);
-const legend = document.getElementById('legend');
-resetBtn.onclick = () => { controls.target.set(0, 0, CZ); resetDir = true; layout(); };
-let flat = false;
-try { flat = localStorage.getItem('activity-feed-view') === '2d'; } catch (e) {}
-function setFlat(f) {
-  document.body.classList.toggle('flat', f);
-  viewBtn.textContent = f ? '3D view' : '2D view';
-  resetBtn.hidden = f;
-  detailBtn.hidden = f;
-  lighting.hidden = f;
-  updateLighting();
-  legend.textContent = f ? 'Numbers count the actions in each room since the log was last cleared.'
-    : 'Each block in the middle is a file. Hover one to see it, click it to find it in the log. Drag to rotate, scroll to zoom.';
-  try { localStorage.setItem('activity-feed-view', f ? '2d' : '3d'); } catch (e) {}
-  window.officeRefresh();
-}
-viewBtn.hidden = false;
-viewBtn.onclick = () => setFlat(!document.body.classList.contains('flat'));
-setFlat(flat);
 for (const s of state.chars) card(s.a, s.card ? s.card.cloneNode(true) : null);
 for (const r of state.rooms) count(r.id, state.counts[r.id]);
 requestAnimationFrame(tick);

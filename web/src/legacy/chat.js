@@ -2,7 +2,7 @@
 // and the replies are polled from /chat (or /codex/chat).
 import { $, fmt, oneAtATime } from './util.js';
 import { isCodex, chatAgent, chatName, chatApi } from './agent.js';
-import { nowBy, onStatusChange } from './status.js';
+import { nowBy, onStatusChange } from '../status';
 import { md, withImageRefs } from './text.js';
 
 const msgs = $('msgs'), promptEl = $('prompt'), askForm = $('ask');

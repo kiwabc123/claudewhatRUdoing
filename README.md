@@ -94,8 +94,16 @@ web/                      the page: React + TypeScript, built with Vite
   index.html, vite.config.ts
   public/clawd.stl, codex.stl   3D mascots
   src/
-    main.tsx, App.tsx     React entry and the page's markup
+    main.tsx, App.tsx     React entry; the page's markup not yet in components
     styles.css            the page's styles
+    components/           Header (status line, Clear log), Toolbar (view settings, Find,
+                          agent badges), Workspace (chats, tasks, usage & research)
+    store.ts              state shared by components and the legacy code (useStore)
+    status.ts             the status line and each agent's latest status
+    api.ts, tasks.ts      typed calls to viewer.py; the Workspace's task queue
+    hooks.ts              useInterval, useTick, useSavedSetting
+    legacy.ts             starts the legacy code once the page has rendered, and passes
+                          components what they need from it
     legacy/               page code not yet moved into React components (plain ES modules)
       main.js             starts the page; switches the chat between Claude and Codex
       rooms.js            rooms, which tools go where, the two characters
@@ -105,12 +113,10 @@ web/                      the page: React + TypeScript, built with Vite
       office3d.js         3D office (loads last, so the page works without it)
       movement.js, cards.js  each character's walking queue and activity card
       events.js, log.js   reading events; the activity log, search and filter
-      status.js           status line and connection dot
       agent.js, chat.js   chat box: who you talk to, messages, sending
       commandMenu.js      the "/" menu
       images.js, text.js  image upload; Markdown and image labels in messages
       sessions.js         folder and saved-chat picker
-      workspace.js        the Workspace dialog: chats, tasks, usage
       util.js             shared helpers
 viewer/dist/              the built page that viewer.py serves (committed, so using the plugin needs only Python)
 office.cmd, office.sh     launchers
@@ -131,4 +137,4 @@ npm run build                              # type-check, then rebuild viewer/dis
 
 `npm run dev` forwards the page's requests to the viewer on port 8765; for another port, set `VIEWER=http://127.0.0.1:8766`. After a build, reload the page on port 8765 to see it there; `viewer.py` needs no restart.
 
-The move to React is in stages: React renders the page's markup, and the modules in `web/src/legacy/` still run each panel. Each stage replaces one of them with React components.
+The move to React is in stages. The header, toolbar and Workspace are React components; the chat, the activity log and the 2D and 3D office are still the modules in `web/src/legacy/`, which start after React's first render. Components get what they need from those through `legacy.ts` and `store.ts`, never by importing them. The 3D office moves last.
