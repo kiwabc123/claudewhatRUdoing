@@ -3,6 +3,7 @@
 import { $ } from './util.js';
 import { ROOMS, AGENTS } from './rooms.js';
 import { files } from './files.js';
+import { setState } from '../store';
 
 const office = $('office');
 const roomEl = {};
@@ -27,8 +28,10 @@ export function char(a) {
   el.innerHTML = '<div class="bubble"></div><div class="body"></div>';
   el.querySelector('.body').textContent = AGENTS[a].glyph;
   office.appendChild(el);
-  return chars[a] = { a, el, bubble:el.querySelector('.bubble'), current:'lounge', file:null, x:0,
-                      queue:[], nextStepAt:0, shownKey:null };
+  chars[a] = { a, el, bubble:el.querySelector('.bubble'), current:'lounge', file:null, x:0,
+               queue:[], nextStepAt:0, shownKey:null };
+  setState({ present: Object.keys(chars) });   // enables its "Find" button
+  return chars[a];
 }
 char('claude');
 export const allChars = () => Object.values(chars);

@@ -26,7 +26,7 @@ Needs Python 3 (no extra packages). On Windows, if `python3` isn't found, change
 
 ## 3D office
 
-The office is drawn as a 3D diorama (Three.js, loaded from a CDN): drag to rotate, scroll to zoom. Six stations (front desk, search, helpers, internet café, server room, lounge) stand in a U round a **code city** in the middle, joined by one walkway. Each block in the city is a file Claude or Codex read or changed since the log was last cleared, grouped into up to 8 districts cut from the project's folders. Blocks are taller the more the file was changed (compared with the busiest file), orange if changed and blue if only read in the last 15 minutes, fading to grey after that; a small square on the roof shows who changed it last. The three most recent files are labelled. Hover a block to see its file, or click it to find that file in the activity log. Claude (the Clawd mascot, `viewer/clawd.stl`) walks to the station for each tool it uses, or to the block of the file it reads or edits, which glows while it works there. Codex (`viewer/codex.stl`) joins with its first action. When they're done they sit side by side on the lounge sofa.
+The office is drawn as a 3D diorama (Three.js, bundled with the page): drag to rotate, scroll to zoom. Six stations (front desk, search, helpers, internet café, server room, lounge) stand in a U round a **code city** in the middle, joined by one walkway. Each block in the city is a file Claude or Codex read or changed since the log was last cleared, grouped into up to 8 districts cut from the project's folders. Blocks are taller the more the file was changed (compared with the busiest file), orange if changed and blue if only read in the last 15 minutes, fading to grey after that; a small square on the roof shows who changed it last. The three most recent files are labelled. Hover a block to see its file, or click it to find that file in the activity log. Claude (the Clawd mascot, `web/public/clawd.stl`) walks to the station for each tool it uses, or to the block of the file it reads or edits, which glows while it works there. Codex (`web/public/codex.stl`) joins with its first action. When they're done they sit side by side on the lounge sofa.
 
 The props show what's happening too: the server rack's status strip sweeps while a command runs, turns green when it worked, and goes red with smoke when it failed; the magnifying glass spins during a search; the laptop flickers while a web page loads; the phone rings while Claude waits for your answer; the bell bounces when a request comes in; and a finished edit floats its "+added −removed" up from the file's block. So the 3D cards are short by default; **Card details** shows the diff and command output again.
 
@@ -90,24 +90,51 @@ scripts/
   codex_watcher.py        follows Codex's session logs
   viewer.py               local web server, Claude chat runner
   codex_chat.py           Codex chat runner
-viewer/
-  index.html              page markup and styles
-  clawd.stl, codex.stl    3D mascots
-  js/                     page code, plain ES modules (no build step)
-    main.js               starts the page; switches the chat between Claude and Codex
-    rooms.js              rooms, which tools go where, the two characters
-    office2d.js           2D rooms and characters
-    files.js              files read or changed, for the 3D code city
-    replay.js             replaying an earlier request step by step
-    office3d.js           3D office (loads on its own, so the page works without it)
-    movement.js, cards.js each character's walking queue and activity card
-    events.js, log.js     reading events; the activity log, search and filter
-    status.js             status line and connection dot
-    agent.js, chat.js     chat box: who you talk to, messages, sending
-    commandMenu.js        the "/" menu
-    images.js, text.js    image upload; Markdown and image labels in messages
-    sessions.js           folder and saved-chat picker
-    util.js               shared helpers
+web/                      the page: React + TypeScript, built with Vite
+  index.html, vite.config.ts
+  public/clawd.stl, codex.stl   3D mascots
+  src/
+    main.tsx, App.tsx     React entry; the page's markup not yet in components
+    styles.css            the page's styles
+    components/           Header (status line, Clear log), Toolbar (view settings, Find,
+                          agent badges), Workspace (chats, tasks, usage & research),
+                          ChatPanel with AskForm ("/" menu, mode, send), Images, CwdBar
+                          (folder and saved-chat picker)
+    store.ts              state shared by components and the legacy code (useStore)
+    status.ts             the status line and each agent's latest status
+    chat.ts               the chat: who you talk to, messages and polling, draft, sending
+    markdown.ts           Markdown for replies, copying, image labels
+    api.ts, tasks.ts      typed calls to viewer.py; the Workspace's task queue
+    hooks.ts              useInterval, useTick, useSavedSetting
+    legacy.ts             starts the legacy code once the page has rendered, and passes
+                          components what they need from it
+    legacy/               page code not yet moved into React components (plain ES modules)
+      main.js             starts the office, the walks and the event poll
+      rooms.js            rooms, which tools go where, the two characters
+      office2d.js         2D rooms and characters
+      files.js            files read or changed, for the 3D code city
+      replay.js           replaying an earlier request step by step
+      office3d.js         3D office (loads last, so the page works without it)
+      movement.js, cards.js  each character's walking queue and activity card
+      events.js, log.js   reading events; the activity log, search and filter
+      util.js             shared helpers
+viewer/dist/              the built page that viewer.py serves (committed, so using the plugin needs only Python)
 office.cmd, office.sh     launchers
 spec.md, design.md        product spec and technical design for where this could go
 ```
+
+## Working on the page
+
+The page is a React + TypeScript app in `web/`, built with Vite. Using the plugin needs only Python, because the built page in `viewer/dist/` is committed. To change the page you need Node.js 20.19 or later:
+
+```
+cd web
+npm install
+python3 ../scripts/viewer.py --no-open   # the page talks to this; keep it running
+npm run dev                                # http://localhost:5173, reloads as you edit
+npm run build                              # type-check, then rebuild viewer/dist (commit it)
+```
+
+`npm run dev` forwards the page's requests to the viewer on port 8765; for another port, set `VIEWER=http://127.0.0.1:8766`. After a build, reload the page on port 8765 to see it there; `viewer.py` needs no restart.
+
+The move to React is in stages. The header, toolbar, chat and Workspace are React components; the activity log and the 2D and 3D office are still the modules in `web/src/legacy/`, which start after React's first render. Components get what they need from those through `legacy.ts` and `store.ts`, never by importing them. The 3D office moves last.

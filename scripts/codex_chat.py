@@ -27,12 +27,28 @@ def log_stop(session, stopped):
         pass
 
 
-def records(path):
+def records(path, head=0, tail=0):
+    """Rows of a rollout file: all of it, or only its first `head` / last `tail` bytes
+    (rollouts grow to many MB, so the listing and resume read just the part they need)."""
     try:
-        with path.open(encoding="utf-8", errors="replace") as stream:
-            for line in stream:
+        with path.open("rb") as f:
+            if tail:
+                size = f.seek(0, 2)
+                f.seek(max(0, size - tail))
+                data = f.read()
+                if size > tail:
+                    data = data.split(b"\n", 1)[-1]   # drop the cut-off first line
+                lines = data.splitlines()
+            elif head:
+                data = f.read(head)
+                if len(data) == head:
+                    data = data.rsplit(b"\n", 1)[0]   # drop the cut-off last line
+                lines = data.splitlines()
+            else:
+                lines = f
+            for line in lines:
                 try:
-                    row = json.loads(line)
+                    row = json.loads(line.decode("utf-8", "replace"))
                 except ValueError:
                     continue
                 if isinstance(row, dict) and isinstance(row.get("payload"), dict):
@@ -41,8 +57,8 @@ def records(path):
         return
 
 
-def history(path):
-    for row, item in records(path):
+def history(path, head=0, tail=0):
+    for row, item in records(path, head, tail):
         if row["type"] != "response_item" or item.get("type") != "message":
             continue
         role = {"user": "you", "assistant": "codex"}.get(item.get("role"))
@@ -59,27 +75,70 @@ def history(path):
         yield dict(role=role, text=text, ts=ts)
 
 
+# A rollout's folder, id and first prompt never change, so each file is read for them once.
+# (Plain dict writes are safe across the server's threads.)
+_meta, _titles = {}, {}
+
+
+def _read_meta(path):
+    """(folder, session id) from a rollout's first line; False if it isn't a session;
+    None if it can't be read yet (e.g. still being created), so it's tried again later."""
+    try:
+        with path.open("rb") as f:
+            row = json.loads(f.readline().decode("utf-8", "replace"))
+    except (OSError, ValueError):
+        return None
+    meta = row.get("payload") if isinstance(row, dict) else None
+    if row.get("type") != "session_meta" or not isinstance(meta, dict) or not meta.get("cwd"):
+        return False
+    try:
+        return os.path.normpath(meta["cwd"]), str(uuid.UUID(meta["id"]))
+    except (KeyError, ValueError, TypeError, AttributeError):
+        return False
+
+
 def sessions(cwd=None):
+    """(folder, id, path, mtime) for each saved Codex chat, newest first."""
     root = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex") / "sessions"
+    want = os.path.normcase(os.path.normpath(cwd)) if cwd else None
+    found = []
     for path in root.glob("*/*/*/rollout-*.jsonl"):
-        row, meta = next(records(path), ({}, {}))
-        if row.get("type") != "session_meta" or not meta.get("cwd"):
+        key = str(path)
+        meta = _meta.get(key)
+        if meta is None:
+            meta = _read_meta(path)
+            if meta is not None:
+                _meta[key] = meta
+        if not meta:
             continue
-        folder = os.path.normpath(meta["cwd"])
-        if cwd and os.path.normcase(folder) != os.path.normcase(os.path.normpath(cwd)):
+        folder, sid = meta
+        if want and os.path.normcase(folder) != want:
             continue
         try:
-            yield folder, str(uuid.UUID(meta["id"])), path, path.stat().st_mtime
-        except (ValueError, KeyError, OSError):
+            found.append((folder, sid, path, path.stat().st_mtime))
+        except OSError:
             continue
+    found.sort(key=lambda s: -s[3])
+    return found
+
+
+def title(path, sid):
+    key = str(path)
+    if key not in _titles:
+        # the first prompt is near the start; don't parse a whole long chat to find it
+        text = next((m["text"][:100] for m in history(path, head=512 * 1024) if m["role"] == "you"), None)
+        if text is None:
+            return sid   # nothing asked yet: look again next time
+        _titles[key] = text
+    return _titles[key]
 
 
 def listing(cwd=None):
     items, projects = [], {}
     for folder, sid, path, mtime in sessions(cwd):
         if cwd:
-            title = next((m["text"][:100] for m in history(path) if m["role"] == "you"), sid)
-            items.append(dict(id=sid, title=title, mtime=mtime))
+            if len(items) < 30:   # the menu shows recent chats, like Claude's
+                items.append(dict(id=sid, title=title(path, sid), mtime=mtime))
         else:
             project = projects.setdefault(folder, dict(cwd=folder, count=0, mtime=0))
             project["count"] += 1
@@ -109,7 +168,14 @@ class CodexChat:
             path = next((p for _, s, p, _ in sessions(cwd) if s == sid), None)
             if not path:
                 return "Codex chat not found in this folder."
-            messages = list(history(path))
+            # like Claude's resume: only the last few messages, read from the end of the file,
+            # so a long chat doesn't flood the page with its whole history
+            recent = list(history(path, tail=4 * 1024 * 1024))[-6:]
+            messages = [dict(ts=time.time(), role="note",
+                             text=f"Continuing “{title(path, sid)}” in {cwd}. Its last few messages "
+                                  "are below; anything you send continues this chat.")]
+            messages += [dict(m, text=m["text"] if len(m["text"]) <= 4000 else m["text"][:3999] + "…")
+                         for m in recent]
         with self.lock:
             if self.proc:
                 return "Stop Codex first."

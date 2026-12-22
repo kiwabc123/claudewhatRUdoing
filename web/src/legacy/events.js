@@ -6,35 +6,29 @@ import { counts, setCount, char, allChars, place } from './office2d.js';
 import { trackCard, showCard, clearCards } from './cards.js';
 import { trackFile, clearFiles } from './files.js';
 import { remember, replay, stopReplay, clearHistory } from './replay.js';
-import { setNow, setConnected } from './status.js';
+import { setNow, setConnected } from '../status';
+import { getState, setState } from '../store';
 import { rows, openGroup, groups, dayKey, newGroup, updateGroup, settle, newRow, setRowStatus,
          applyFilter, clearLog } from './log.js';
 
 let next = 0, firstLoad = true;
 
+// each agent's badge in the toolbar (<AgentStates> shows them)
 function updateIndicators(agents, offline = false) {
   const cutoff = Date.now() / 1000 - 900;
   const sessions = Object.values(openGroup);
-  for (const [id, agent] of Object.entries(AGENTS)) {
+  const states = {};
+  for (const id of Object.keys(AGENTS)) {
     const run = agents?.[id] || {};
     const active = sessions.filter(g => g.agent === id && g.state === 'working' && g.last >= cutoff);
     const issue = run.issue && run.ts >= cutoff && !sessions.some(g => g.agent === id && g.start > run.ts);
-    const state = offline ? 'Offline'
+    states[id] = offline ? 'Offline'
       : active.some(g => g.running.size) ? 'Working'
       : run.busy || active.length ? 'Thinking'
       : issue ? run.issue : 'Idle';
-    const badge = $('state-' + id);
-    if (badge.dataset.state === state) continue;
-    badge.dataset.state = state;
-    badge.textContent = agent.name + ' · ' + state;
-    badge.title = ({
-      Working:'Running a tool', Thinking:'Active request with no running tool reported',
-      Idle:'No recent active request', Offline:'Viewer disconnected',
-      Blocked:'Last request needed permission. Check the chat.',
-      'Rate limited':'Last request reported a usage limit. Check the chat for reset details.',
-      Error:'Last request failed. Check the chat.'
-    })[state];
   }
+  const old = getState().agentStates;
+  if (Object.keys(states).some(id => states[id] !== old[id])) setState({ agentStates: states });
 }
 
 function render(e) {
@@ -113,22 +107,8 @@ export function startEvents() {
   pollLog(); setInterval(pollLog, 1000);
 }
 
-// Clear asks for a second click, since it deletes the whole log
-const clearBtn = $('clear');
-let armed = 0;
-function disarm() {
-  clearTimeout(armed); armed = 0;
-  clearBtn.textContent = 'Clear log';
-  clearBtn.classList.remove('danger');
-}
-clearBtn.onclick = async () => {
-  if (!armed) {
-    clearBtn.textContent = 'Click again to delete the whole log';
-    clearBtn.classList.add('danger');
-    armed = setTimeout(disarm, 4000);
-    return;
-  }
-  disarm();
+// "Clear log" in the header (<Header> asks for the second click)
+export async function clearAll() {
   await fetch('/clear', { method:'POST', headers:{ 'Content-Type':'application/json' }, body:'{}' });
   reset();
-};
+}

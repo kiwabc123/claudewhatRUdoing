@@ -21,12 +21,13 @@ from urllib.parse import urlparse, parse_qs, unquote
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PLUGIN_ROOT = os.path.normpath(os.path.join(HERE, ".."))
-PAGE = os.path.join(PLUGIN_ROOT, "viewer", "index.html")
-MASCOTS = {"/" + name: os.path.join(PLUGIN_ROOT, "viewer", name)
-           for name in ("clawd.stl", "codex.stl")}
-# the page's JavaScript modules, viewer/js/<name>.js (plain names only, so no path can escape the folder)
-SCRIPTS_DIR = os.path.join(PLUGIN_ROOT, "viewer", "js")
-SCRIPT_PATH = re.compile(r"^/js/([A-Za-z0-9_-]+\.js)$")
+# the page, built from web/ (React + Vite) into viewer/dist
+DIST = os.path.join(PLUGIN_ROOT, "viewer", "dist")
+PAGE = os.path.join(DIST, "index.html")
+# its scripts and styles in /assets/, and the mascot models at the top
+# (plain names only, so no path can escape the folder)
+STATIC_PATH = re.compile(r"^/(assets/[A-Za-z0-9_.-]+\.(js|css)|[A-Za-z0-9_-]+\.stl)$")
+STATIC_TYPES = {"js": "text/javascript; charset=utf-8", "css": "text/css; charset=utf-8", "stl": "model/stl"}
 LOG_FILE = os.path.join(os.path.expanduser("~"), ".claude", "activity-feed", "events.jsonl")
 MODES = {"default", "acceptEdits", "auto", "plan"}
 # Claude Code saves each session as ~/.claude/projects/<folder, non-alphanumerics as "-">/<id>.jsonl
@@ -681,17 +682,17 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(403, b"forbidden", "text/plain")
         url = urlparse(self.path)
         if url.path == "/":
+            if not os.path.isfile(PAGE):
+                return self.send(500, b"The page isn't built: run `npm install` and `npm run build` in web/.",
+                                 "text/plain; charset=utf-8")
             with open(PAGE, "rb") as f:
                 self.send(200, f.read(), "text/html; charset=utf-8")
-        elif SCRIPT_PATH.match(url.path):
-            path = os.path.join(SCRIPTS_DIR, SCRIPT_PATH.match(url.path).group(1))
+        elif STATIC_PATH.match(url.path):
+            path = os.path.join(DIST, *url.path.lstrip("/").split("/"))
             if not os.path.isfile(path):
                 return self.send(404, b"not found", "text/plain")
             with open(path, "rb") as f:
-                self.send(200, f.read(), "text/javascript; charset=utf-8")
-        elif url.path in MASCOTS and os.path.isfile(MASCOTS[url.path]):
-            with open(MASCOTS[url.path], "rb") as f:
-                self.send(200, f.read(), "model/stl")
+                self.send(200, f.read(), STATIC_TYPES[url.path.rsplit(".", 1)[1]])
         elif url.path.startswith("/image/") and url.path[7:].isdigit():
             path = image_path(int(url.path[7:]))
             if not path:
