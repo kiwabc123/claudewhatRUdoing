@@ -9,6 +9,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import threading
 import time
 import webbrowser
@@ -542,6 +543,98 @@ def since_param(url):
         return 0
 
 
+def saved_chats():
+    for cwd, sid, path, stamp in codex_chat.sessions():
+        yield stamp, "codex", sid, cwd, path
+    for project in list_projects():
+        cwd = project["cwd"]
+        folder = project_folder(cwd)
+        for path in session_files(folder) if folder else ():
+            yield os.path.getmtime(path), "claude", os.path.basename(path)[:-6], cwd, path
+
+
+def recent_usage():
+    """Use bounded tails so opening the monitor doesn't parse whole session files."""
+    result = {}
+    for stamp, agent, sid, cwd, path in sorted(saved_chats(), reverse=True):
+        if agent in result:
+            continue
+        result[agent] = dict(session=sid, mtime=stamp)
+        try:
+            rows = read_lines(path, tail=512 * 1024)
+        except OSError:
+            continue
+        def part(d, key):   # log records vary in shape; anything that isn't an object counts as missing
+            value = d.get(key) if isinstance(d, dict) else None
+            return value if isinstance(value, dict) else {}
+        for row in reversed(rows):
+            if agent == "codex":
+                payload = part(row, "payload")
+                if payload.get("type") != "token_count":
+                    continue
+                usage = part(part(payload, "info"), "last_token_usage")
+                limit = part(part(payload, "rate_limits"), "primary")
+                if limit and "percent" not in result[agent]:
+                    result[agent].update(percent=limit.get("used_percent"), reset=limit.get("resets_at"))
+            else:
+                usage = part(part(row, "message"), "usage")
+            if usage:
+                result[agent].update(input=usage.get("input_tokens"), output=usage.get("output_tokens"))
+                break
+        if len(result) == 2:
+            break
+    return result
+
+
+def transcript(agent, path):
+    if agent == "codex":
+        yield from codex_chat.history(path)
+        return
+    with open(path, encoding="utf-8", errors="replace") as stream:
+        for line in stream:
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(row, dict):
+                continue
+            text = message_text(row)
+            raw = (row.get("message") or {}).get("content") if row.get("type") == "user" else None
+            if isinstance(raw, str) and raw.startswith("<command-message>"):
+                text = raw
+            if isinstance(raw, str) and raw.startswith("<task-notification>"):
+                text = re.sub(r"<output-file>.*?</output-file>", "", raw, flags=re.S)
+            if text:
+                yield dict(role="you" if row["type"] == "user" else agent, text=text)
+
+
+def search_chats(query, offset):
+    needle = query.strip().casefold()
+    chats = sorted(saved_chats(), reverse=True)
+    results = []
+    for stamp, agent, sid, cwd, path in chats[offset:offset + 20]:
+        match = needle in f"{agent} {cwd} {sid}".casefold()
+        excerpt = ""
+        recent = []
+        try:
+            for msg in transcript(agent, path):
+                text = msg["text"]
+                pos = text.casefold().find(needle)
+                if pos >= 0 and not match:
+                    match = True
+                    excerpt = text[max(0, pos - 50):pos + 140]
+                if not excerpt:
+                    excerpt = text[:180]
+                recent.append(msg["role"] + ": " + text[:1600])
+                recent = recent[-6:]
+        except OSError:
+            continue
+        if match and recent:
+            results.append(dict(agent=agent, session=sid, path=cwd, excerpt=excerpt,
+                                recent=recent, mtime=stamp))
+    return dict(results=results, more=offset + 20 < len(chats))
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
@@ -585,6 +678,19 @@ class Handler(BaseHTTPRequestHandler):
             ext = path.rsplit(".", 1)[1]
             with open(path, "rb") as f:
                 self.send(200, f.read(), "image/jpeg" if ext == "jpg" else "image/" + ext)
+        elif url.path == "/workspace/usage":
+            try:
+                data = recent_usage()
+            except Exception as e:   # report it to the page instead of dropping the connection
+                data = {"error": f"{type(e).__name__}: {e}"}
+            self.send(200, json.dumps(data).encode(), "application/json")
+        elif url.path == "/workspace":
+            params = parse_qs(url.query)
+            offset = params.get("offset", ["0"])[0]
+            if not re.fullmatch(r"[0-9]{1,8}", offset):
+                return self.send(400, b"{}", "application/json")
+            data = search_chats(params.get("q", [""])[0], int(offset))
+            self.send(200, json.dumps(data).encode(), "application/json")
         elif url.path == "/events":
             events, total = read_events(since_param(url))
             body = json.dumps({"events": events, "next": total}).encode()
@@ -640,6 +746,24 @@ class Handler(BaseHTTPRequestHandler):
             body = None
         if not isinstance(body, dict):
             return self.send(400, b'{"error": "Bad request."}', "application/json")
+        if url.path == "/pick-folder":
+            # Isolate Tk from the HTTP worker threads.
+            picker = """
+import json, os, sys, tkinter as tk
+from tkinter import filedialog
+root = tk.Tk()
+root.withdraw()
+root.attributes("-topmost", True)
+cwd = sys.argv[1]
+path = filedialog.askdirectory(parent=root, title="Select folder", mustexist=True,
+                               initialdir=cwd if os.path.isdir(cwd) else os.getcwd())
+print(json.dumps({"path": os.path.normpath(path) if path else ""}))
+"""
+            try:
+                result = subprocess.check_output([sys.executable, "-c", picker, str(body.get("cwd", ""))])
+            except (OSError, ValueError, subprocess.CalledProcessError):
+                return self.send(500, b'{"error":"Folder picker unavailable"}', "application/json")
+            return self.send(200, result, "application/json")
         if url.path == "/codex/ask":
             prompt = str(body.get("prompt", "")).strip()
             images = [image_path(int(n)) for n in dict.fromkeys(IMAGE_LABEL.findall(prompt))]

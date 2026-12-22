@@ -31,7 +31,7 @@ setInterval(() => { for (const k in days) days[k].el.querySelector('h3').textCon
 
 export function newGroup(e, prompt) {
   const g = { session:e.session, start:e.ts, end:0, state:'working', actions:0, failed:0,
-              running:new Set(), prompt:prompt || '' };
+              agent:agentOf(e), running:new Set(), prompt:prompt || '' };
   const el = g.el = document.createElement('details');
   el.className = 'group';
   el.open = true;

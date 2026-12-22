@@ -563,7 +563,7 @@ function codexMaterial(geo) {
 function useMascot(ch) {
   const mascot = mascots[ch.a];
   if (!mascot) return;
-  const m = add(new THREE.Mesh(mascot.geo, mascot.material || mat(ch.color, { roughness:0.55 })), 0, 0, 0, ch.group);
+  const m = add(new THREE.Mesh(mascot.geo, mascot.material || mat(ch.color, { roughness:0.55, vertexColors:true })), 0, 0, 0, ch.group);
   ch.group.remove(ch.body);
   ch.body = m;
   ch.bodyY = 0;
@@ -591,6 +591,17 @@ function char(a) {
 }
 const allChars = () => Object.values(chars);
 function prepareMascot(agent, geo) {
+  if (agent === 'claude') {
+    // Only the eyes extend beyond the face at Z = 33 in clawd.stl.
+    const pos = geo.attributes.position;
+    const colors = new Float32Array(pos.count * 3).fill(1);
+    for (let i = 0; i < pos.count; i += 3) {
+      if (Math.max(pos.getZ(i), pos.getZ(i + 1), pos.getZ(i + 2)) > 33) {
+        colors.fill(0, i * 3, i * 3 + 9);
+      }
+    }
+    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  }
   const material = agent === 'codex' ? codexMaterial(geo) : null;
   // the STL is already Y-up with its face on +Z, matching the scene: just centre it on the floor
   geo.computeBoundingBox();
@@ -706,20 +717,43 @@ function place(a, id, animate, hurry, key) {
   return ch.walk ? ch.walk.dur : 0;
 }
 const card = (a, node) => { char(a).cardEl.replaceChildren(...(node ? [node] : [])); wake = true; };
-// Keep the card's bottom edge just above the character's head, sliding it back inside the box
+// Keep each card's bottom edge just above its character's head, sliding it back inside the box
 // near the edges. If it has to cover the character to fit, the pointer is hidden.
+// When both characters are close together (the same station, or neighbouring blocks), their cards
+// would cover each other: the second one moves beside the first, or above or below it if there's
+// no room at the sides. A moved card loses its pointer; its name and colour still say whose it is.
 const headPos = new THREE.Vector3();
-function placeCard(who, w, h) {
-  const cardEl = who.cardEl, c = cardEl.firstChild;
-  if (!c) return;
-  who.bubble.getWorldPosition(headPos).project(camera);
-  const ax = (headPos.x + 1) / 2 * w, ay = (1 - headPos.y) / 2 * h;
-  const cw = c.offsetWidth, ch = c.offsetHeight, m = 6;
-  const left = Math.min(Math.max(ax - cw / 2, m), Math.max(m, w - cw - m));
-  const want = ay - ch - 8, top = Math.min(Math.max(want, m), Math.max(m, h - ch - m));
-  cardEl.style.transform = `translate(${Math.round(left)}px, ${Math.round(top)}px)`;
-  c.style.setProperty('--px', Math.min(Math.max(ax - left, 12), cw - 12) + 'px');
-  c.classList.toggle('nopoint', Math.abs(top - want) > 1 || headPos.z > 1);
+function placeCards(w, h) {
+  const m = 6, gap = 8, placed = [];
+  const hits = (r, o) => r.left < o.left + o.w + gap && r.left + r.w + gap > o.left && r.top < o.top + o.h + gap && r.top + r.h + gap > o.top;
+  const fits = r => r.left >= m && r.top >= m && r.left + r.w <= w - m && r.top + r.h <= h - m;
+  for (const who of allChars()) {
+    const cardEl = who.cardEl, c = cardEl.firstChild;
+    if (!c) continue;
+    who.bubble.getWorldPosition(headPos).project(camera);
+    const ax = (headPos.x + 1) / 2 * w, ay = (1 - headPos.y) / 2 * h;
+    const cw = c.offsetWidth, ch = c.offsetHeight;
+    const want = ay - ch - 8;
+    let r = { left:Math.min(Math.max(ax - cw / 2, m), Math.max(m, w - cw - m)),
+              top:Math.min(Math.max(want, m), Math.max(m, h - ch - m)), w:cw, h:ch };
+    let moved = false;
+    const other = placed.find(o => hits(r, o));
+    if (other) {
+      // beside it, on the side this character stands on, then the other side
+      const right = { ...r, left:other.left + other.w + gap }, left = { ...r, left:other.left - cw - gap };
+      const tries = [
+        ...(ax >= other.ax ? [right, left] : [left, right]),
+        { ...r, top:other.top - ch - gap },                              // above it
+        { ...r, top:other.top + other.h + gap },                         // below it
+      ];
+      const ok = tries.find(t => fits(t) && !placed.some(o => hits(t, o)));
+      if (ok) { r = ok; moved = true; }
+    }
+    placed.push({ ...r, ax });
+    cardEl.style.transform = `translate(${Math.round(r.left)}px, ${Math.round(r.top)}px)`;
+    c.style.setProperty('--px', Math.min(Math.max(ax - r.left, 12), cw - 12) + 'px');
+    c.classList.toggle('nopoint', moved || Math.abs(r.top - want) > 1 || headPos.z > 1);
+  }
 }
 function count(id, n) {
   wake = true;
@@ -923,7 +957,7 @@ function tick(now) {
   }
   renderer.render(scene, camera);
   labels.render(scene, camera);
-  for (const ch of allChars()) placeCard(ch, host.clientWidth, host.clientHeight);
+  placeCards(host.clientWidth, host.clientHeight);
   nudgePops();
 }
 // a "+added −removed" tag hidden under a card moves to the card's left, or right if there's no room
@@ -968,7 +1002,15 @@ function step(ch, now, t) {
 }
 
 // ---------- hook into the page ----------
-window.view3d = { place, card, count, file, clearFiles, activity };
+function focusAgent(a) {
+  const actor = chars[a];
+  if (!actor) return;
+  const direction = camera.position.clone().sub(controls.target).normalize();
+  controls.target.copy(actor.group.position);
+  camera.position.copy(controls.target).addScaledVector(direction, 9);
+  controls.update();
+}
+window.view3d = { place, card, count, file, clearFiles, activity, focusAgent };
 document.body.classList.add('has3d');
 for (const f of state.files) file(f);      // files read or changed before this view loaded
 for (const s of state.chars) char(s.a);   // moved to their stations by setFlat() below

@@ -89,7 +89,11 @@ askForm.onsubmit = async ev => {
   ev.preventDefault();
   const text = promptEl.value.trim();
   if (!text) return;
-  if (await post('/ask', { prompt:text, mode:$('mode').value })) promptEl.value = '';
+  const agent = chatApi ? 'codex' : 'claude';
+  if (await post('/ask', { prompt:text, mode:$('mode').value })) {
+    promptEl.value = '';
+    window.dispatchEvent(new CustomEvent('office:sent', {detail:{agent, text}}));
+  }
 };
 $('stop').onclick = () => post('/stop');
 $('newchat').onclick = () => post('/new');

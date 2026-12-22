@@ -271,6 +271,20 @@
     .act { grid-template-columns:14px 60px minmax(0, 1fr) auto; }
     .group .time, .sess { display:none; }
   }
+  #workspace { width:min(860px,94vw); max-height:88dvh; background:var(--bg); color:var(--fg);
+    border:1px solid var(--line); border-radius:12px; overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }
+  #workspace::backdrop { background:#0007; }
+  #workspace nav, #workspace form { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px; }
+  #workspace nav button[aria-pressed=true] { border-color:var(--accent); font-weight:600; }
+  #office .located .body { outline:3px solid var(--info); outline-offset:4px; }
+  #workspaceClose { margin-left:auto; }
+  #workspace input { min-width:0; flex:1 1 180px; }
+  #workspace textarea { width:100%; min-height:30dvh; }
+  #workspace article { background:var(--room); border:1px solid var(--line); padding:12px; margin:8px 0; border-radius:8px; }
+  #workspace article button { margin:6px 6px 0 0; }
+  #workspace small { display:block; color:var(--muted); }
+  #workspace h3 { margin:8px 0; }
+  #taskColumns { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr)); gap:10px; }
 </style>
 </head>
 <body>
@@ -284,6 +298,7 @@
 <div id="stage">
 <div id="officecol">
 <div id="officebar">
+  <button id="workspaceOpen" aria-haspopup="dialog">Workspace</button>
   <button id="view" hidden>2D view</button>
   <button id="resetview" hidden>Reset view</button>
   <span id="legend">Numbers count the actions in each room since the log was last cleared.</span>
@@ -334,6 +349,7 @@
         <input id="cwdinput" list="projects" spellcheck="false" autocomplete="off"
                placeholder="Pick a folder you've used Claude in, or type a path">
       </label>
+      <button type="button" id="cwdbrowse">Select folder</button>
       <datalist id="projects"></datalist>
       <label>Chat
         <select id="sessionpick"><option value="">Start a new chat</option></select>
@@ -365,7 +381,16 @@
   { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
                  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
 </script>
+<dialog id="workspace" aria-label="Agent workspace">
+  <nav aria-label="Workspace views">
+    <button id="wsChats">Chats</button><button id="wsBoard">Tasks</button>
+    <button id="wsMonitor">Usage &amp; research</button><button id="workspaceClose">Close</button>
+  </nav>
+  <div id="wsNotice" role="status"></div>
+  <div id="wsContent"></div>
+</dialog>
 <script type="module" src="/js/main.js"></script>
+<script type="module" src="/js/workspace.js"></script>
 <script type="module" src="/js/office3d.js"></script>
 </body>
 </html>

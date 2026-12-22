@@ -21,6 +21,27 @@ async function loadSessions() {
     else pick.options[0].text = 'Start a new chat';
   } catch (err) { /* leave just "Start a new chat" */ }
 }
+$('cwdbrowse').onclick = async ev => {
+  const button = ev.currentTarget, input = $('cwdinput');
+  button.disabled = true;
+  try {
+    const response = await fetch('/pick-folder', {
+      method:'POST', headers:{ 'Content-Type':'application/json' },
+      body:JSON.stringify({ cwd:input.value })
+    });
+    if (!response.ok) throw new Error();
+    const { path } = await response.json();
+    if (path && !$('cwdform').hidden) {
+      input.value = path;
+      loadSessions();
+    }
+  } catch {
+    alert('Could not open the folder picker. Restart the viewer or type the path manually.');
+  } finally {
+    button.disabled = false;
+  }
+};
+
 $('cwdinput').addEventListener('input', () => { clearTimeout(sessionsTimer); sessionsTimer = setTimeout(loadSessions, 300); });
 $('cwdinput').addEventListener('change', loadSessions);
 $('sessionpick').addEventListener('change', () => {
