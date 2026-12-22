@@ -40,6 +40,14 @@
   /* ---------- office ---------- */
   #officebar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:12px 16px 0; }
   #legend { color:var(--muted); font-size:12px; }
+  #agentStates { display:flex; flex-wrap:wrap; gap:6px; font-size:12px; }
+  #agentStates span { display:inline-flex; align-items:center; gap:6px; border:1px solid var(--line);
+    padding:4px 9px; border-radius:16px; background:var(--room); }
+  #agentStates span::before { content:""; width:8px; height:8px; border-radius:50%; background:var(--muted); }
+  #agentStates [data-state="Working"]::before { background:var(--ok); }
+  #agentStates [data-state="Thinking"]::before { background:var(--info); }
+  #agentStates [data-state="Blocked"]::before { background:var(--run); }
+  #agentStates :is([data-state="Error"],[data-state="Rate limited"],[data-state="Offline"])::before { background:var(--bad); }
   #office { position:relative; margin:12px 16px 16px; display:grid; gap:12px;
             grid-template-columns:repeat(auto-fill, minmax(170px, 1fr)); }
   .room { position:relative; background:var(--room); border:1px solid var(--line); border-radius:12px;
@@ -301,6 +309,10 @@
   <button id="workspaceOpen" aria-haspopup="dialog">Workspace</button>
   <button id="view" hidden>2D view</button>
   <button id="resetview" hidden>Reset view</button>
+  <div id="agentStates" role="status" aria-label="Agent activity">
+    <span id="state-claude">Claude · Connecting</span>
+    <span id="state-codex">Codex · Connecting</span>
+  </div>
   <span id="legend">Numbers count the actions in each room since the log was last cleared.</span>
 </div>
 <div id="office3d" role="img" aria-label="3D office"></div>

@@ -536,6 +536,27 @@ def resume_session(path, session):
     return None
 
 
+def agent_status(busy, messages):
+    """Report the latest viewer run without sending chat text to the event feed."""
+    result = {"busy": busy}
+    if busy:
+        return result
+    for message in reversed(messages):
+        role = message.get("role")
+        if role not in ("error", "note"):
+            break
+        text = message.get("text", "")
+        if role == "error" and re.search(
+                r"rate[_ -]?limit|usage[_ -]?limit|quota exceeded|hit your .*limit|too many requests|\b429\b",
+                text, re.I):
+            return dict(result, issue="Rate limited", ts=message.get("ts"))
+        if re.search(r"need your approval|approval required|permission denied|approval request failed", text, re.I):
+            result.update(issue="Blocked", ts=message.get("ts"))
+        elif role == "error" and "issue" not in result:
+            result.update(issue="Error", ts=message.get("ts"))
+    return result
+
+
 def since_param(url):
     try:
         return max(0, int(parse_qs(url.query).get("since", ["0"])[0]))
@@ -693,7 +714,12 @@ class Handler(BaseHTTPRequestHandler):
             self.send(200, json.dumps(data).encode(), "application/json")
         elif url.path == "/events":
             events, total = read_events(since_param(url))
-            body = json.dumps({"events": events, "next": total}).encode()
+            with lock:
+                claude_status = agent_status(run["proc"] is not None, chat[-2:])
+            snapshot = codex.snapshot(-2)
+            agents = {"claude": claude_status,
+                      "codex": agent_status(snapshot["busy"], snapshot["messages"])}
+            body = json.dumps({"events": events, "next": total, "agents": agents}).encode()
             self.send(200, body, "application/json")
         elif url.path == "/codex/skills":
             cwd = codex.cwd

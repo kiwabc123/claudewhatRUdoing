@@ -1,7 +1,7 @@
 // Reads new events from viewer.py every second and sends each one to the log, the office and
 // the status line. Also the "Clear log" button.
 import { $, oneAtATime } from './util.js';
-import { roomFor, agentOf } from './rooms.js';
+import { roomFor, agentOf, AGENTS } from './rooms.js';
 import { counts, setCount, char, allChars, place } from './office2d.js';
 import { trackCard, showCard, clearCards } from './cards.js';
 import { trackFile, clearFiles } from './files.js';
@@ -11,6 +11,31 @@ import { rows, openGroup, groups, dayKey, newGroup, updateGroup, settle, newRow,
          applyFilter, clearLog } from './log.js';
 
 let next = 0, firstLoad = true;
+
+function updateIndicators(agents, offline = false) {
+  const cutoff = Date.now() / 1000 - 900;
+  const sessions = Object.values(openGroup);
+  for (const [id, agent] of Object.entries(AGENTS)) {
+    const run = agents?.[id] || {};
+    const active = sessions.filter(g => g.agent === id && g.state === 'working' && g.last >= cutoff);
+    const issue = run.issue && run.ts >= cutoff && !sessions.some(g => g.agent === id && g.start > run.ts);
+    const state = offline ? 'Offline'
+      : active.some(g => g.running.size) ? 'Working'
+      : run.busy || active.length ? 'Thinking'
+      : issue ? run.issue : 'Idle';
+    const badge = $('state-' + id);
+    if (badge.dataset.state === state) continue;
+    badge.dataset.state = state;
+    badge.textContent = agent.name + ' · ' + state;
+    badge.title = ({
+      Working:'Running a tool', Thinking:'Active request with no running tool reported',
+      Idle:'No recent active request', Offline:'Viewer disconnected',
+      Blocked:'Last request needed permission. Check the chat.',
+      'Rate limited':'Last request reported a usage limit. Check the chat for reset details.',
+      Error:'Last request failed. Check the chat.'
+    })[state];
+  }
+}
 
 function render(e) {
   remember(e);                                       // kept for replays
@@ -64,8 +89,10 @@ async function poll() {
       firstLoad = false;
     }
     if (d.events.length) applyFilter();
+    updateIndicators(d.agents);
     setConnected(true);
   } catch (err) {
+    updateIndicators(null, true);
     setConnected(false);
   }
 }

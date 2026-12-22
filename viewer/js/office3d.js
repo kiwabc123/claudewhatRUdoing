@@ -33,7 +33,8 @@ controls.enablePan = false;
 controls.minPolarAngle = 0.25;
 controls.maxPolarAngle = Math.PI * 0.42;
 
-scene.add(new THREE.HemisphereLight(0xffffff, 0x9a8f80, 1.8));
+const sky = new THREE.HemisphereLight(0xffffff, 0x9a8f80, 1.8);
+scene.add(sky);
 const sun = new THREE.DirectionalLight(0xffffff, 2.4);
 sun.position.set(-10, 22, 12);
 sun.castShadow = true;
@@ -162,6 +163,45 @@ const STATIONS = {                                    // centre, and which walkw
   lounge:   { x: 7.4, z: 0.4, side:'R', mirror:true },   // mirrored, so it opens towards the city
 };
 const FLOOR_W = 19.4, FLOOR_D = 12.2, CZ = -1.5;      // the whole floor, and its centre's z
+// Local clock keyframes. Interpolate colours in Three's linear colour space.
+const lightingFrames = {
+  day:    [0xffffff, 1.8, 0xffffff, 2.4, 0, 0],
+  morning:[0xffeee1, 1.6, 0xffce93, 2.1, 1, 0.1],
+  sunset: [0xe2ccff, 1.2, 0xff9552, 2.1, 3, 0.35],
+  night:  [0x91b6ff, 0.95, 0x879fff, 0.65, 9, 0.85],
+  late:   [0x799df0, 0.72, 0x849cff, 0.4, 6, 1],
+};
+const lightingTimes = [[0,'late'],[5.5,'late'],[6,'morning'],[7,'morning'],[9,'day'],
+  [17,'day'],[17.5,'sunset'],[18,'night'],[21.5,'night'],[22,'late'],[24,'late']];
+function lightingAt(mode, date) {
+  if (mode !== 'auto') return [lightingFrames[mode], lightingFrames[mode], 0];
+  const hour = date.getHours() + date.getMinutes()/60 + date.getSeconds()/3600;
+  const next = lightingTimes.findIndex(([time]) => time > hour);
+  const [start, from] = lightingTimes[next-1], [end, to] = lightingTimes[next];
+  const t = (hour - start)/(end - start);
+  return [lightingFrames[from], lightingFrames[to], t*t*(3-2*t)];
+}
+const lamps = ['desk','lounge','web'].map(id => {
+  const light = new THREE.PointLight(0xffbc70, 0, 5);
+  const {x,z} = STATIONS[id];
+  light.position.set(x, 2.1, z - 0.65);
+  scene.add(light);
+  return light;
+});
+let screenBoost = 0;
+function updateLighting() {
+  const [a,b,t] = lightingAt(lighting.value, new Date());
+  const mix = i => THREE.MathUtils.lerp(a[i], b[i], t);
+  sky.color.setHex(a[0]).lerp(new THREE.Color(b[0]), t);
+  sky.intensity = mix(1);
+  sun.color.setHex(a[2]).lerp(new THREE.Color(b[2]), t);
+  sun.intensity = mix(3);
+  for (const lamp of lamps) lamp.intensity = mix(4);
+  screenBoost = mix(5);
+  host.style.backgroundColor = screenBoost ? 'rgba(9,18,42,' + screenBoost + ')' : '';
+  wake = true;
+}
+
 // where Claude stands in each station (lounge: on the sofa's left seat), in the station's own coordinates
 const SPOT = { lounge:[-0.95, 0.38, -1.25], default:[1.1, 0, 0.6] };
 
@@ -955,6 +995,8 @@ function tick(now) {
       tv.material.emissiveIntensity = 0.15;
     }
   }
+  if (tv) tv.material.emissiveIntensity += screenBoost * 0.55;
+  if (laptop) laptop.material.emissiveIntensity += screenBoost * 0.65;
   renderer.render(scene, camera);
   labels.render(scene, camera);
   placeCards(host.clientWidth, host.clientHeight);
@@ -1022,6 +1064,24 @@ const viewBtn = document.getElementById('view'), resetBtn = document.getElementB
 const detailBtn = document.createElement('button');
 detailBtn.id = 'carddetail';
 resetBtn.after(detailBtn);
+const lighting = document.createElement('select');
+lighting.setAttribute('aria-label', 'Office lighting');
+lighting.title = 'Auto uses local time. Sunset starts at 5 PM and night begins at 6 PM.';
+for (const mode of ['Auto','Day','Sunset','Night']) lighting.add(new Option(mode, mode.toLowerCase()));
+detailBtn.after(lighting);
+const lightingKey = 'activity-feed-lighting';
+try {
+  const saved = localStorage.getItem(lightingKey);
+  if (['day','sunset','night'].includes(saved)) lighting.value = saved;
+} catch {}
+lighting.onchange = () => {
+  updateLighting();
+  try { localStorage.setItem(lightingKey, lighting.value); } catch {}
+};
+setInterval(() => {
+  if (lighting.value === 'auto' && !document.hidden && !flat) updateLighting();
+}, 10000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) updateLighting(); });
 const setDetail = on => {
   document.body.classList.toggle('carddetail', on);
   detailBtn.textContent = on ? 'Short cards' : 'Card details';
@@ -1051,6 +1111,8 @@ function setFlat(f) {
   viewBtn.textContent = f ? '3D view' : '2D view';
   resetBtn.hidden = f;
   detailBtn.hidden = f;
+  lighting.hidden = f;
+  updateLighting();
   legend.textContent = f ? 'Numbers count the actions in each room since the log was last cleared.'
     : 'Each block in the middle is a file. Hover one to see it, click it to find it in the log. Drag to rotate, scroll to zoom.';
   try { localStorage.setItem('activity-feed-view', f ? '2d' : '3d'); } catch (e) {}

@@ -406,7 +406,7 @@ for (const a in AGENTS) {
       setTimeout(() => actor.classList.remove('located'), 2500);
     }
   });
-  $('legend').before(b);
+  $('agentStates').before(b);
   const update = () => { b.disabled = !allChars().some(c => c.a === a); };
   update();
   setInterval(update, 2000);
