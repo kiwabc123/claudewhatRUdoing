@@ -15,6 +15,8 @@ export interface PageState {
   connected: boolean | null;
   /** the header's status line: the latest thing any agent did */
   now: { text: string; idle: boolean };
+  /** each agent's latest status, for the chat box's "is working" line */
+  agentNow: Partial<Record<AgentId, { text: string; idle: boolean }>>;
   agentStates: Record<AgentId, AgentState>;
   /** characters standing in the office (Codex appears with its first event) */
   present: AgentId[];
@@ -26,6 +28,7 @@ export interface PageState {
 let state: PageState = {
   connected: null,
   now: { text: 'Waiting for activity', idle: true },
+  agentNow: {},
   agentStates: { claude: 'Connecting', codex: 'Connecting' },
   present: [],
   has3d: false,

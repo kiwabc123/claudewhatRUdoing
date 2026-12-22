@@ -97,15 +97,19 @@ web/                      the page: React + TypeScript, built with Vite
     main.tsx, App.tsx     React entry; the page's markup not yet in components
     styles.css            the page's styles
     components/           Header (status line, Clear log), Toolbar (view settings, Find,
-                          agent badges), Workspace (chats, tasks, usage & research)
+                          agent badges), Workspace (chats, tasks, usage & research),
+                          ChatPanel with AskForm ("/" menu, mode, send), Images, CwdBar
+                          (folder and saved-chat picker)
     store.ts              state shared by components and the legacy code (useStore)
     status.ts             the status line and each agent's latest status
+    chat.ts               the chat: who you talk to, messages and polling, draft, sending
+    markdown.ts           Markdown for replies, copying, image labels
     api.ts, tasks.ts      typed calls to viewer.py; the Workspace's task queue
     hooks.ts              useInterval, useTick, useSavedSetting
     legacy.ts             starts the legacy code once the page has rendered, and passes
                           components what they need from it
     legacy/               page code not yet moved into React components (plain ES modules)
-      main.js             starts the page; switches the chat between Claude and Codex
+      main.js             starts the office, the walks and the event poll
       rooms.js            rooms, which tools go where, the two characters
       office2d.js         2D rooms and characters
       files.js            files read or changed, for the 3D code city
@@ -113,10 +117,6 @@ web/                      the page: React + TypeScript, built with Vite
       office3d.js         3D office (loads last, so the page works without it)
       movement.js, cards.js  each character's walking queue and activity card
       events.js, log.js   reading events; the activity log, search and filter
-      agent.js, chat.js   chat box: who you talk to, messages, sending
-      commandMenu.js      the "/" menu
-      images.js, text.js  image upload; Markdown and image labels in messages
-      sessions.js         folder and saved-chat picker
       util.js             shared helpers
 viewer/dist/              the built page that viewer.py serves (committed, so using the plugin needs only Python)
 office.cmd, office.sh     launchers
@@ -137,4 +137,4 @@ npm run build                              # type-check, then rebuild viewer/dis
 
 `npm run dev` forwards the page's requests to the viewer on port 8765; for another port, set `VIEWER=http://127.0.0.1:8766`. After a build, reload the page on port 8765 to see it there; `viewer.py` needs no restart.
 
-The move to React is in stages. The header, toolbar and Workspace are React components; the chat, the activity log and the 2D and 3D office are still the modules in `web/src/legacy/`, which start after React's first render. Components get what they need from those through `legacy.ts` and `store.ts`, never by importing them. The 3D office moves last.
+The move to React is in stages. The header, toolbar, chat and Workspace are React components; the activity log and the 2D and 3D office are still the modules in `web/src/legacy/`, which start after React's first render. Components get what they need from those through `legacy.ts` and `store.ts`, never by importing them. The 3D office moves last.

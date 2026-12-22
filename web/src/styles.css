@@ -309,3 +309,11 @@ h2 { font-size:14px; margin:0; color:var(--muted); font-weight:600; }
 #workspace .research .what a { color:inherit; }
 #workspace .research .when { color:var(--muted); white-space:nowrap; }
 #workspace .retry { margin-top:6px; }
+/* the Copy button on code blocks in replies */
+.codeblock { position:relative; }
+.codeblock pre { padding-right:64px; }
+.codeblock .copycode { position:absolute; top:6px; right:6px; z-index:1; padding:2px 8px; font-size:11px;
+  border-radius:6px; border:1px solid var(--line, #444); background:var(--panel, #262624); color:var(--muted, #aaa);
+  cursor:pointer; opacity:.85; }
+.codeblock .copycode:hover, .codeblock .copycode:focus-visible { opacity:1; color:var(--text, #eee); }
+.codeblock .copycode.done { color:#4caf7d; border-color:#4caf7d; }

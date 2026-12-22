@@ -7,6 +7,7 @@ import { useInterval, useTick } from '../hooks';
 import type { LogGroup, LogRow } from '../legacyTypes';
 import { loadTasks, saveTasks, setPendingTask, type Task } from '../tasks';
 import { legacy } from '../legacy';
+import { focusPrompt, getChat, post, setDraft, switchAgent } from '../chat';
 import { dur } from '../legacy/util.js';
 
 /** the activity log's requests (none until the page code has started) */
@@ -56,23 +57,18 @@ export function Workspace() {
 
   // Switch the chat box to `agent`, optionally to a folder or saved chat, and put a draft in it.
   async function openChat(agent: AgentId, path: string, session: string, draft = '') {
-    const prompt = document.getElementById('prompt') as HTMLTextAreaElement;
-    if (prompt.value.trim()) {
+    if (getChat().draft.trim()) {
       setNotice('Save or clear your current draft before switching chats.');
       return;
     }
-    document.getElementById('talk-' + agent)!.click();
+    switchAgent(agent);
     // close now, not after the next render: closing hands focus back to the Workspace button,
     // and it must happen before the message box takes focus below
     dialog.current?.close();
-    if (!legacy) return;
-    if (path && !await legacy.post(session ? '/resume' : '/cwd', { path, session })) return;
-    if (legacy.chatAgent() !== agent) return;
-    if (draft && !prompt.value) {
-      prompt.value = draft;
-      prompt.dispatchEvent(new Event('input', { bubbles: true }));
-    }
-    prompt.focus();
+    if (path && !await post(session ? '/resume' : '/cwd', { path, session })) return;
+    if (getChat().agent !== agent) return;
+    if (draft && !getChat().draft) setDraft(draft);
+    focusPrompt();
   }
 
   return (
@@ -233,8 +229,7 @@ function Board({ openChat, close }: { openChat: OpenChat; close: () => void }) {
         <div>{task.text}</div>
         <button type="button" title="Puts the task in the message box. It leaves the queue when you send it."
                 onClick={() => {
-                  const prompt = document.getElementById('prompt') as HTMLTextAreaElement;
-                  if (!prompt.value.trim()) setPendingTask(task);   // it leaves the queue once sent
+                  if (!getChat().draft.trim()) setPendingTask(task);   // it leaves the queue once sent
                   openChat(task.agent, '', '', task.text);
                 }}>Open in chat</button>
         <button type="button" title={task.blocked ? 'Mark this task ready again' : 'Keep it queued but mark it as not ready'}

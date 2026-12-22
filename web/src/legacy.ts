@@ -8,12 +8,8 @@ export interface LegacyApi {
   /** the activity log's requests, oldest first, changed in place as events arrive */
   groups: LogGroup[];
   allChars(): { a: AgentId; el: HTMLElement }[];
-  /** POST to the chat API of whichever agent the chat box talks to; false if it failed */
-  post(path: string, body?: object): Promise<boolean>;
   /** empties the log here and in viewer.py */
   clearAll(): Promise<void>;
-  /** who the chat box talks to right now */
-  chatAgent(): AgentId;
 }
 
 /** null until the page code has started */
@@ -24,17 +20,10 @@ export async function startLegacy() {
   if (started) return;
   started = true;
   await import('./legacy/main.js');
-  const [log, office2d, chat, events, agent] = await Promise.all([
-    import('./legacy/log.js'), import('./legacy/office2d.js'), import('./legacy/chat.js'),
-    import('./legacy/events.js'), import('./legacy/agent.js'),
+  const [log, office2d, events] = await Promise.all([
+    import('./legacy/log.js'), import('./legacy/office2d.js'), import('./legacy/events.js'),
   ]);
-  legacy = {
-    groups: log.groups,
-    allChars: office2d.allChars,
-    post: chat.post,
-    clearAll: events.clearAll,
-    chatAgent: () => agent.chatAgent as AgentId,
-  };
+  legacy = { groups: log.groups, allChars: office2d.allChars, clearAll: events.clearAll };
   // the 3D office is optional: if it fails, the 2D rooms stay
   try {
     await import('./legacy/office3d.js');
