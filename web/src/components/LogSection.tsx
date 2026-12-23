@@ -4,7 +4,7 @@ import { memo, useState, type CSSProperties, type KeyboardEvent, type MouseEvent
 import { groups, matchGroup, setFilter, setQuery, touch, useLog, type LogFilter, type LogGroup, type LogRow } from '../log';
 import { useTick } from '../hooks';
 import { AGENT_NAMES } from '../store';
-import { fmt, dur, hue } from '../legacy/util.js';
+import { fmt, dur, hue } from '../util';
 
 const LABEL: Record<string, string> = { running: 'Running', done: 'Done', failed: 'Failed', stopped: 'Stopped', info: 'Info' };
 

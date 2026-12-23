@@ -1,5 +1,5 @@
-// Page state shared between React components and the page code still in ./legacy.
-// The legacy modules write to it; components read it with useStore, and re-render when what
+// Page state shared between React components and the page's other modules (events, office).
+// Those modules write to it; components read it with useStore, and re-render when what
 // they selected changes. Each panel moved to React takes its state from here.
 import { useSyncExternalStore } from 'react';
 

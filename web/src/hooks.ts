@@ -11,7 +11,7 @@ export function useInterval(fn: () => void, ms: number, enabled = true) {
   }, [ms, enabled]);
 }
 
-/** Re-renders every `ms` while `enabled`, for views of data the legacy code changes in place. */
+/** Re-renders every `ms` while `enabled`, for views of data other modules change in place. */
 export function useTick(ms: number, enabled = true) {
   const [tick, setTick] = useState(0);
   useInterval(() => setTick(t => t + 1), ms, enabled);

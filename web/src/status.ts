@@ -1,6 +1,6 @@
 // The header's status line, each agent's latest status (the chat box's "is working" line)
 // and the connection state, kept in the store for <Header> and <ChatPanel>.
-import { roomOf, agentOf, AGENTS } from './legacy/rooms.js';
+import { roomOf, agentOf, AGENTS } from './office/rooms';
 import { getState, setState, type AgentId } from './store';
 
 interface Event { status?: string; detail?: string; agent?: string; tool?: string }

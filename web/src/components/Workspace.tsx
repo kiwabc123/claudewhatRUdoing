@@ -7,7 +7,7 @@ import { useInterval, useTick } from '../hooks';
 import { groups as logGroupList, revealGroup, type LogGroup } from '../log';
 import { loadTasks, saveTasks, setPendingTask, type Task } from '../tasks';
 import { focusPrompt, getChat, post, setDraft, switchAgent } from '../chat';
-import { dur } from '../legacy/util.js';
+import { dur } from '../util';
 
 /** the activity log's requests, oldest first */
 const logGroups = (): LogGroup[] => logGroupList;

@@ -94,14 +94,15 @@ web/                      the page: React + TypeScript, built with Vite
   index.html, vite.config.ts
   public/clawd.stl, codex.stl   3D mascots
   src/
-    main.tsx, App.tsx     React entry; the page's markup not yet in components
+    main.tsx, App.tsx     React entry; the page's layout
     styles.css            the page's styles
     components/           Header (status line, Clear log), Toolbar (view settings, Find,
                           agent badges), Workspace (chats, tasks, usage & research),
                           ChatPanel with AskForm ("/" menu, mode, send), Images, CwdBar
                           (folder and saved-chat picker), LogSection (activity log,
-                          search, filter), ReplayBar
-    store.ts              state shared by components and the legacy code (useStore)
+                          search, filter), ReplayBar, Office2D (rooms and figures),
+                          Office3D (loads and unloads the 3D scene)
+    store.ts              state shared by components and the page's other modules (useStore)
     status.ts             the status line and each agent's latest status
     chat.ts               the chat: who you talk to, messages and polling, draft, sending
     markdown.ts           Markdown for replies, copying, image labels
@@ -111,16 +112,15 @@ web/                      the page: React + TypeScript, built with Vite
     cardData.ts           what an activity card shows, merged from events
     api.ts, tasks.ts      typed calls to viewer.py; the Workspace's task queue
     hooks.ts              useInterval, useTick, useSavedSetting
-    legacy.ts             starts the legacy code once the page has rendered, and passes
-                          components what they need from it
-    legacy/               page code not yet moved into React components (plain ES modules)
-      main.js             starts the office, the walks and the event poll
-      rooms.js            rooms, which tools go where, the two characters
-      office2d.js         2D rooms and characters
-      files.js            files read or changed, for the 3D code city
-      office3d.js         3D office (loads last, so the page works without it)
-      movement.js, cards.js  each character's walking queue and activity card
-      util.js             shared helpers
+    util.ts               formatting helpers
+    office/               the office
+      office.ts           where each character is, its card and queue, room counts; moves the 2D figures
+      rooms.ts            rooms, which tools go where, the two characters
+      cards.ts            the activity card above a character
+      files.ts            files read or changed, for the 3D code city
+      movement.ts         each character's walking queue
+      view3d.ts           the 3D office's handle (null until it has loaded)
+      office3d.js         3D office (Three.js): mount3d() builds it in a box, dispose() takes it down
 viewer/dist/              the built page that viewer.py serves (committed, so using the plugin needs only Python)
 office.cmd, office.sh     launchers
 spec.md, design.md        product spec and technical design for where this could go
@@ -140,4 +140,4 @@ npm run build                              # type-check, then rebuild viewer/dis
 
 `npm run dev` forwards the page's requests to the viewer on port 8765; for another port, set `VIEWER=http://127.0.0.1:8766`. After a build, reload the page on port 8765 to see it there; `viewer.py` needs no restart.
 
-The move to React is in stages. The header, toolbar, chat and Workspace are React components; the activity log and the 2D and 3D office are still the modules in `web/src/legacy/`, which start after React's first render. Components get what they need from those through `legacy.ts` and `store.ts`, never by importing them. The 3D office moves last.
+The whole page is React components now. The office's figures and the 3D scene are still moved directly rather than through React state, since their positions come from measuring the rooms or from Three.js: `office/office.ts` moves the elements `<Office2D>` registers, and `<Office3D>` mounts the scene from `office/office3d.js` (still JavaScript) and talks to it through `office/view3d.ts`. Strict Mode is not on yet.

@@ -3,7 +3,7 @@
 // Groups and rows are changed in place; each has a version (v) that goes up when it changes,
 // so the view re-renders only what changed.
 import { useSyncExternalStore } from 'react';
-import { roomOf, agentOf } from './legacy/rooms.js';
+import { roomOf, agentOf } from './office/rooms';
 import type { AgentId } from './store';
 
 /** one line of events.jsonl, as /events returns it */

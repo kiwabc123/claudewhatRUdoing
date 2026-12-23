@@ -3,7 +3,7 @@ import { memo, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, ty
 import { AGENT_IDS, useStore } from '../store';
 import { startChat, switchAgent, useChat, type ChatMessage } from '../chat';
 import { md, copyText, IMAGE_LABEL } from '../markdown';
-import { fmt } from '../legacy/util.js';
+import { fmt } from '../util';
 import { CHAT_TEXT } from './chatText';
 import { AskForm } from './AskForm';
 import { CwdBar } from './CwdBar';

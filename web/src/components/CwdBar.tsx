@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { addMessage, apiFor, post, useChat } from '../chat';
 import { copyText } from '../markdown';
-import { ago } from '../legacy/util.js';
+import { ago } from '../util';
 import type { AgentId } from '../store';
 import { CHAT_TEXT } from './chatText';
 

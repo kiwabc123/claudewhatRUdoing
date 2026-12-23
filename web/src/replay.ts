@@ -1,10 +1,12 @@
 // Replay an earlier request: step through its actions in the office (2D and 3D) while the live
 // feed waits. It moves by steps, not real time, so long thinking pauses don't drag.
-// <ReplayBar> shows it; the office is moved through the legacy bridge.
+// <ReplayBar> shows it.
 import { useSyncExternalStore } from 'react';
-import { roomFor, agentOf, AGENTS } from './legacy/rooms.js';
+import { roomFor, agentOf, AGENTS } from './office/rooms';
+import { place, allChars } from './office/office';
+import { showCard, showCardData } from './office/cards';
+import { fileKeyFor } from './office/files';
 import { cardKeyOf, mergeCard, type CardData } from './cardData';
-import { legacy } from './legacy';
 import type { LogEvent } from './log';
 import type { AgentId } from './store';
 
@@ -97,11 +99,11 @@ function cardAt(r: Run, k: number): CardData | null {
 
 /** show step k; returns how long the walk there takes (ms) */
 export function go(k: number, animate = true): number {
-  if (!run || !legacy) return 0;
+  if (!run) return 0;
   run.k = Math.max(0, Math.min(run.steps.length - 1, k));
   const e = run.evs[run.steps[run.k]], room = roomFor(e);
-  const walk = legacy.place(run.a, room, animate, state.playing && state.speed > 1, legacy.fileKeyFor(e, room));
-  legacy.showCardData(run.a, cardAt(run, run.k));
+  const walk = place(run.a, room, animate, state.playing && state.speed > 1, fileKeyFor(e, room));
+  showCardData(run.a, cardAt(run, run.k));
   const what = e.status === 'prompt' ? 'new request' : e.status === 'finished' ? 'finished'
              : (e.tool || '') + (e.status === 'failed' ? ' (failed)' : '');
   set({ step: run.k, label: `Step ${run.k + 1} of ${run.steps.length} · ${clock(e.ts)} · ${what}` });
@@ -131,8 +133,8 @@ export const stepBy = (d: number) => stepTo((run?.k ?? 0) + d);
 export function startReplay(value: string) {
   if (!value) return stopReplay();
   const r = load(value);
-  if (!r || !r.steps.length || !legacy) return;
-  if (!replay.on) saved = legacy.allChars().map(c => ({ a: c.a, room: c.current, file: c.file, key: c.shownKey }));
+  if (!r || !r.steps.length) return;
+  if (!replay.on) saved = allChars().map(c => ({ a: c.a, room: c.current, file: c.file, key: c.shownKey }));
   setPlaying(false);
   replay.on = true;
   document.body.classList.add('replaying');
@@ -150,7 +152,7 @@ export function stopReplay(back = true) {
   run = null;
   document.body.classList.remove('replaying');
   set({ pick: '', step: 0, steps: 0, label: '' });
-  if (back && saved && legacy) for (const s of saved) { legacy.place(s.a, s.room, true, false, s.file); legacy.showCard(s.a, s.key); }
+  if (back && saved) for (const s of saved) { place(s.a, s.room, true, false, s.file); showCard(s.a, s.key); }
   saved = null;
 }
 

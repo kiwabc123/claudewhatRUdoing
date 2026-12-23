@@ -1,18 +1,15 @@
 // Reads new events from viewer.py every second and sends each one to the log, the office and
-// the status line. Imports the legacy office modules directly, so it is itself only loaded after
-// React's first render (by legacy/main.js); components reach clearAll through ./legacy.
-import { roomFor, agentOf, AGENTS } from './legacy/rooms.js';
-import { counts as roomCounts, setCount, char, allChars, place } from './legacy/office2d.js';
-import { trackCard, showCard, clearCards } from './legacy/cards.js';
-import { trackFile, clearFiles } from './legacy/files.js';
+// the status line. <App> starts it once the page has rendered; <Header> calls clearAll.
+import { roomFor, agentOf, AGENTS } from './office/rooms';
+import { counts, setCount, char, allChars, place } from './office/office';
+import { trackCard, showCard, clearCards } from './office/cards';
+import { trackFile, clearFiles } from './office/files';
 import { remember, replay, stopReplay, clearHistory } from './replay';
 import { setNow, setConnected } from './status';
 import { getState, setState, type AgentId, type AgentState } from './store';
 import { rows, openGroup, groups, dayKey, newGroup, touch, settle, newRow, setRowStatus,
          logChanged, clearLog, type LogEvent } from './log';
 
-/** actions per room since the log was cleared (shown on the rooms) */
-const counts = roomCounts as Record<string, number>;
 let next = 0, firstLoad = true;
 
 interface AgentRun { busy?: boolean; issue?: AgentState; ts?: number }
@@ -105,6 +102,7 @@ function reset() {
 }
 
 let polling = false;
+/** polls every second; returns a function that stops it */
 export function startEvents() {
   // never start a poll while the last one is still waiting, or a slow viewer gets every event twice
   const pollLog = async () => {
@@ -113,7 +111,8 @@ export function startEvents() {
     try { await poll(); } finally { polling = false; }
   };
   pollLog();
-  setInterval(pollLog, 1000);
+  const timer = setInterval(pollLog, 1000);
+  return () => clearInterval(timer);
 }
 
 /** "Clear log" in the header (<Header> asks for the second click) */
