@@ -18,7 +18,7 @@ export const replay = { on: false };
 export interface PromptItem { value: string; label: string }
 export type Speed = 1 | 3 | 8;
 interface ReplayState {
-  /** the newest 15 requests, newest first */
+  /** the newest 15 requests, plus the active replay if older */
   prompts: PromptItem[];
   /** the request being replayed ('' when live) */
   pick: string;
@@ -61,7 +61,10 @@ function fillList() {
     prompts.push({ value: e.ts + '|' + e.session, label: `${clock(e.ts)} · ${who}${text.length > 60 ? text.slice(0, 59) + '…' : text}` });
   });
   const list = prompts.slice(-15).reverse();
-  set({ prompts: list, pick: list.some(p => p.value === state.pick) ? state.pick : '' });
+  // The loaded run remains playable even after its events leave history.
+  const selected = state.prompts.find(p => p.value === state.pick);
+  if (selected && !list.some(p => p.value === state.pick)) list.push(selected);
+  set({ prompts: list });
 }
 
 // ---------- the steps of one request ----------
@@ -139,7 +142,8 @@ export function startReplay(value: string) {
   replay.on = true;
   document.body.classList.add('replaying');
   run = r;
-  set({ pick: value, steps: r.steps.length });
+  set({ pick: value, steps: r.steps.length,
+    prompts: state.prompts.filter((p, i) => i < 15 || p.value === value) });
   go(0);
   setPlaying(true);
 }
@@ -151,7 +155,7 @@ export function stopReplay(back = true) {
   replay.on = false;
   run = null;
   document.body.classList.remove('replaying');
-  set({ pick: '', step: 0, steps: 0, label: '' });
+  set({ pick: '', step: 0, steps: 0, label: '', prompts: state.prompts.slice(0, 15) });
   if (back && saved) for (const s of saved) { place(s.a, s.room, true, false, s.file); showCard(s.a, s.key); }
   saved = null;
 }

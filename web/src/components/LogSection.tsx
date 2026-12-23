@@ -1,7 +1,7 @@
 // The activity log: one section per day, one collapsible group per request, its actions inside.
 // Click an action (or Enter / Space) to see the full command and any error output.
 import { memo, useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from 'react';
-import { groups, matchGroup, setFilter, setQuery, touch, useLog, type LogFilter, type LogGroup, type LogRow } from '../log';
+import { groups, logChanged, matchGroup, setFilter, setQuery, touch, useLog, type LogFilter, type LogGroup, type LogRow } from '../log';
 import { useTick } from '../hooks';
 import { AGENT_NAMES } from '../store';
 import { fmt, dur, hue } from '../util';
@@ -73,7 +73,12 @@ const Group = memo(function Group({ g, q, filter, show }: { g: LogGroup; v: numb
     // while searching, matching requests are shown open
     <details id={'group-' + g.key} className={'group' + (g.state === 'working' ? ' live' : '')} hidden={!show}
              open={active && show ? true : g.open}
-             onToggle={e => { if (!active && g.open !== e.currentTarget.open) { g.open = e.currentTarget.open; touch(g); } }}>
+             onToggle={e => {
+               if (active || g.open === e.currentTarget.open) return;
+               g.open = e.currentTarget.open;
+               touch(g);
+               logChanged();
+             }}>
       <summary>
         <span className="time">{fmt(g.start)}</span>
         <span className={'ask' + (g.prompt ? '' : ' quiet')} title={g.prompt || 'Actions from before the first request in this log'}>

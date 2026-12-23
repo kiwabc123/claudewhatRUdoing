@@ -43,12 +43,15 @@ function render(e: LogEvent) {
   } else if (e.status === 'finished') {
     if (g) settle(g, e.stopped ? 'stopped' : 'done', e.ts);
   } else {
-    g = g || newGroup(e, null);
     let r = e.id ? rows[e.id] : undefined;
+    // A tool can finish after the session has moved on to another prompt.
+    g = r?.owner ?? g ?? newGroup(e, null);
+    const wasFailed = r?.status === 'failed';
     if (!r) { r = newRow(e, g); counts[rid]++; setCount(rid); }
     setRowStatus(r, e.status, e);
     if (e.status === 'running') { g.running.add(e.id!); g.state = 'working'; }
-    else { g.running.delete(e.id!); if (e.status === 'failed') g.failed++; }
+    else g.running.delete(e.id!);
+    g.failed += Number(e.status === 'failed') - Number(wasFailed);
     touch(g);
   }
   if (g) g.last = e.ts;

@@ -23,6 +23,7 @@ export interface LogEvent {
 }
 
 export interface LogRow {
+  owner: LogGroup;
   key: number;
   e: LogEvent;
   start: number;
@@ -114,7 +115,7 @@ export function settle(g: LogGroup, end: 'done' | 'stopped', ts: number) {
 }
 
 export function newRow(e: LogEvent, g: LogGroup): LogRow {
-  const r: LogRow = { key: ++keys, e, start: e.ts, status: e.status, room: roomOf(e)!.name, v: 0 };
+  const r: LogRow = { key: ++keys, owner: g, e, start: e.ts, status: e.status, room: roomOf(e)!.name, v: 0 };
   g.rows.push(r);
   g.actions++;
   if (e.id) rows[e.id] = r;
