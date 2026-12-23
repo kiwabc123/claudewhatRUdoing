@@ -10,7 +10,8 @@ const LABEL: Record<string, string> = { running: 'Running', done: 'Done', failed
 
 // "Today", "Yesterday, 22 Dec" or "Mon, 21 Dec"
 function dayName(key: string) {
-  const today = new Date(), yest = new Date(+today - 864e5);
+  const today = new Date(), yest = new Date(today);
+  yest.setDate(today.getDate() - 1);
   if (key === today.toDateString()) return 'Today';
   const d = new Date(key), date = d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
   return key === yest.toDateString() ? 'Yesterday, ' + date
@@ -33,6 +34,9 @@ export function LogSection() {
     if (!day) days.push(day = { key: g.day, items: [] });
     day.items.push({ g, show });
   }
+  // Delayed sessions can arrive after newer days. Keep the source log in arrival order.
+  days.sort((a, b) => b.items[0].g.start - a.items[0].g.start);
+  for (const day of days) day.items.sort((a, b) => b.g.start - a.g.start);
 
   return <>
     <div className="sectionhead">
@@ -74,12 +78,17 @@ const Group = memo(function Group({ g, q, filter, show }: { g: LogGroup; v: numb
     <details id={'group-' + g.key} className={'group' + (g.state === 'working' ? ' live' : '')} hidden={!show}
              open={active && show ? true : g.open}
              onToggle={e => {
-               if (active || g.open === e.currentTarget.open) return;
+               if (active) {
+                 // Native details toggles can bypass React's unchanged open prop.
+                 if (show && !e.currentTarget.open) e.currentTarget.open = true;
+                 return;
+               }
+               if (g.open === e.currentTarget.open) return;
                g.open = e.currentTarget.open;
                touch(g);
                logChanged();
              }}>
-      <summary>
+      <summary onClick={e => { if (active && show) e.preventDefault(); }}>
         <span className="time">{fmt(g.start)}</span>
         <span className={'ask' + (g.prompt ? '' : ' quiet')} title={g.prompt || 'Actions from before the first request in this log'}>
           {g.prompt || 'Earlier activity'}

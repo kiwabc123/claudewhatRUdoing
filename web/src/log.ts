@@ -143,7 +143,7 @@ export function clearLog() {
 export function revealGroup(g: LogGroup) {
   g.open = true;
   touch(g);
-  logChanged();
+  set({ query: '', filter: 'all', version: state.version + 1 });
   requestAnimationFrame(() => document.getElementById('group-' + g.key)?.scrollIntoView({ block: 'start' }));
 }
 

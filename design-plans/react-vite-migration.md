@@ -52,6 +52,13 @@ Open `http://localhost:5173`. For a different backend port, set `$env:VIEWER = '
 - [ ] Verify keyboard navigation, Escape and focus return in Workspace. Queue a synthetic task and refresh. Check persistence on the same origin. Vite and Python ports have separate browser storage.
 - [ ] Preserve `office.taskQueue`, `activity-feed-view`, `activity-feed-carddetail` and `activity-feed-lighting`.
 
+## Activity log regression checks
+
+- [ ] Start replaying the oldest of 15 requests. Deliver a 16th prompt and wait for the picker to refresh. The active request stays selected and Back to live remains visible. Return to live and confirm the picker contains the newest 15 requests.
+- [ ] Deliver a Codex prompt dated yesterday after today's prompts. Today stays above Yesterday. Within each day the latest request timestamp appears first.
+- [ ] Search for an action inside an expanded request. Click the matching summary and shorten the search term. The matching action stays visible. Clear the search and verify the original expansion state returns. Repeat with a request that began collapsed.
+- [ ] Filter a request out of the log, then open it from Workspace → Tasks. The filters clear and the selected request opens.
+
 ## Release check
 
 - [ ] Run `npm run build` from `web/`. Stop Vite and launch with `office.cmd` or `./office.sh`. Test the Python URL with browser cache disabled.
