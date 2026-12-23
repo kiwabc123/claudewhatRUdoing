@@ -14,7 +14,7 @@ export function ChatPanel() {
   const images = useImages();
   const [dragging, setDragging] = useState(false);
   const chatEl = useRef<HTMLDivElement>(null), depth = useRef(0);
-  useEffect(() => { startChat(); }, []);
+  useEffect(startChat, []);
 
   // drop images anywhere on the chat; elsewhere, stop the browser from opening them instead
   useEffect(() => {

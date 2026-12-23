@@ -70,6 +70,7 @@ function FolderForm({ agent, cwd, session, close }: { agent: AgentId; cwd: strin
   }
 
   useEffect(() => {
+    alive.current = true;   // again, after Strict Mode's trial unmount
     input.current?.focus();
     loadSessions(path);
     fetch(api + '/projects').then(r => r.json())

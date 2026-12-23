@@ -140,4 +140,6 @@ npm run build                              # type-check, then rebuild viewer/dis
 
 `npm run dev` forwards the page's requests to the viewer on port 8765; for another port, set `VIEWER=http://127.0.0.1:8766`. After a build, reload the page on port 8765 to see it there; `viewer.py` needs no restart.
 
-The whole page is React components now. The office's figures and the 3D scene are still moved directly rather than through React state, since their positions come from measuring the rooms or from Three.js: `office/office.ts` moves the elements `<Office2D>` registers, and `<Office3D>` mounts the scene from `office/office3d.js` (still JavaScript) and talks to it through `office/view3d.ts`. Strict Mode is not on yet.
+The whole page is React components now. The office's figures and the 3D scene are still moved directly rather than through React state, since their positions come from measuring the rooms or from Three.js: `office/office.ts` moves the elements `<Office2D>` registers, and `<Office3D>` mounts the scene from `office/office3d.js` (still JavaScript) and talks to it through `office/view3d.ts`.
+
+The page runs in React's Strict Mode, so in `npm run dev` every component mounts twice. Anything an effect starts (a poll, a timer, a listener, the 3D scene) must be stopped by its cleanup; if a change breaks that, you'll see two polls per second in the Network tab or a second 3D canvas.

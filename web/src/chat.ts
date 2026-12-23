@@ -96,13 +96,13 @@ function forgetChat() {
   set({ messages: [], busy: false, cwd: '', session: '', resumed: false });
 }
 
-let started = false;
+/** polls every second and follows Back / Forward; returns a function that stops both */
 export function startChat() {
-  if (started) return;
-  started = true;
-  poll();
-  setInterval(poll, 1000);
-  addEventListener('popstate', () => switchAgent(agentInUrl(), false));   // browser Back / Forward
+  poll();   // a check already running is followed by one more, never run twice at once
+  const timer = setInterval(poll, 1000);
+  const onPop = () => switchAgent(agentInUrl(), false);   // browser Back / Forward
+  addEventListener('popstate', onPop);
+  return () => { clearInterval(timer); removeEventListener('popstate', onPop); };
 }
 
 /** Talk to the other assistant. Only the chat panel changes: the office and log keep running. */
