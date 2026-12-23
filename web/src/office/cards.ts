@@ -1,54 +1,55 @@
 // The activity card shown above a character: what it is doing right now.
 // Each action's start and finish events are merged under its id, so a card that is
 // already showing updates in place: the dot becomes ✓ or ✕ and a command's output appears.
-import { el, baseName, folderOf, shortDir } from './util.js';
-import { roomOf, agentOf, AGENTS } from './rooms.js';
-import { char, setBubble } from './office2d.js';
+// Cards are built as plain elements because the 3D office shows a copy of the same card.
+import { el, baseName, folderOf, shortDir } from '../util';
+import { roomOf, agentOf, AGENTS } from './rooms';
+import { char, setBubble } from './office';
+import { view3d } from './view3d';
+import { cardKeyOf, mergeCard, infoOf, type CardData } from '../cardData';
+import type { LogEvent } from '../log';
+import type { AgentId } from '../store';
 
-const cards = new Map();
+const cards = new Map<string, CardData>();
 
-export function trackCard(e) {
+export function trackCard(e: LogEvent): string | null {
   if (e.status === 'finished') return null;
   const key = cardKeyOf(e);
   const old = cards.get(key);
   cards.delete(key);                                   // re-insert: newest last, oldest pruned
   cards.set(key, mergeCard(old, e));
-  if (cards.size > 300) cards.delete(cards.keys().next().value);
+  if (cards.size > 300) cards.delete(cards.keys().next().value!);
   return key;
 }
 
-export function showCard(a, key) {
+export function showCard(a: AgentId, key: string | null) {
   char(a).shownKey = key;
   showCardData(a, (key && cards.get(key)) || null);
 }
 
 // show a card built from an action's merged events (also used by replays), and tell the
 // 3D office what the character is doing, so the props there can show it too
-export function showCardData(a, c) {
+export function showCardData(a: AgentId, c: CardData | null) {
   setBubble(a, c ? buildCard(c) : null);
-  if (window.view3d && window.view3d.activity) window.view3d.activity(a, c, c ? roomOf(c).id : null);
+  view3d()?.activity(a, c, c ? roomOf(c).id : null);
 }
-
-// the key an event's card is kept under: its action's id, or its prompt
-export const cardKeyOf = e => e.status === 'prompt' ? 'prompt:' + e.ts : e.id || 'ts:' + e.ts;
-export const mergeCard = (old, e) => old ? { ...old, ...e, tool:old.tool || e.tool, info:{ ...old.info, ...e.info } }
-                                         : { ...e, info:{ ...e.info } };
 
 export const clearCards = () => cards.clear();
 
-function buildCard(c) {
-  const i = c.info || {}, room = roomOf(c), card = el('div', 'card');
+function buildCard(c: CardData) {
+  const i = infoOf(c), room = roomOf(c), card = el('div', 'card');
   const head = el('div', 'ch'), title = el('span', 'ct');
   head.append(el('span', 'ci', room.icon));
-  if (agentOf(c) !== 'claude') {
-    card.classList.add(agentOf(c));
-    card.style.setProperty('--ac', AGENTS[agentOf(c)].color);
-    head.append(el('span', 'who', AGENTS[agentOf(c)].name));
+  const who = agentOf(c);
+  if (who !== 'claude') {
+    card.classList.add(who);
+    card.style.setProperty('--ac', AGENTS[who].color);
+    head.append(el('span', 'who', AGENTS[who].name));
   }
   head.append(title);
-  const verbName = (verb, name) => { title.append(verb + ' '); title.append(el('b', '', name)); };
-  const lines = (cls, arr, mark) => (arr || []).map(t => el('span', cls, mark + t));
-  let extra = [];
+  const verbName = (verb: string, name: string) => { title.append(verb + ' '); title.append(el('b', '', name)); };
+  const lines = (cls: string, arr: string[] | undefined, mark: string) => (arr || []).map(t => el('span', cls, mark + t));
+  const extra: HTMLElement[] = [];
 
   if (c.status === 'prompt') {
     title.textContent = 'New request';
@@ -56,7 +57,7 @@ function buildCard(c) {
   } else if (room.id === 'coding' && i.path) {
     const verb = c.tool === 'Write' ? (i.new ? 'Creating' : 'Writing') : c.tool === 'Delete' ? 'Deleting' : 'Editing';
     verbName(verb, baseName(i.path));
-    if (i.edits > 1) head.append(el('span', 'tag', i.edits + ' edits'));
+    if ((i.edits || 0) > 1) head.append(el('span', 'tag', i.edits + ' edits'));
     if (i.add != null || i.rm != null) {
       const n = el('span', 'cn');
       if (i.add) n.append(el('span', 'a', '+' + i.add));
@@ -74,7 +75,7 @@ function buildCard(c) {
     if (i.cwd) extra.push(el('div', 'cf', 'in ' + shortDir(i.cwd)));
     if (i.out && i.out.length) { const pre = el('pre', 'out'); pre.append(...lines('', i.out, '')); extra.push(pre); }
   } else if (i.path) {
-    verbName(room.id === 'library' ? 'Reading' : c.tool, baseName(i.path));
+    verbName(room.id === 'library' ? 'Reading' : c.tool || '', baseName(i.path));
     extra.push(el('div', 'cf', folderOf(i)));
   } else {
     // older log entries, and tools with no extra details: the tool and what it was given

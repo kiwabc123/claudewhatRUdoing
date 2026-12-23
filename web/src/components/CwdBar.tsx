@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { addMessage, apiFor, post, useChat } from '../chat';
 import { copyText } from '../markdown';
-import { ago } from '../legacy/util.js';
+import { ago } from '../util';
 import type { AgentId } from '../store';
 import { CHAT_TEXT } from './chatText';
 
@@ -70,6 +70,7 @@ function FolderForm({ agent, cwd, session, close }: { agent: AgentId; cwd: strin
   }
 
   useEffect(() => {
+    alive.current = true;   // again, after Strict Mode's trial unmount
     input.current?.focus();
     loadSessions(path);
     fetch(api + '/projects').then(r => r.json())

@@ -3,7 +3,7 @@ import { memo, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, ty
 import { AGENT_IDS, useStore } from '../store';
 import { startChat, switchAgent, useChat, type ChatMessage } from '../chat';
 import { md, copyText, IMAGE_LABEL } from '../markdown';
-import { fmt } from '../legacy/util.js';
+import { fmt } from '../util';
 import { CHAT_TEXT } from './chatText';
 import { AskForm } from './AskForm';
 import { CwdBar } from './CwdBar';
@@ -14,7 +14,7 @@ export function ChatPanel() {
   const images = useImages();
   const [dragging, setDragging] = useState(false);
   const chatEl = useRef<HTMLDivElement>(null), depth = useRef(0);
-  useEffect(() => { startChat(); }, []);
+  useEffect(startChat, []);
 
   // drop images anywhere on the chat; elsewhere, stop the browser from opening them instead
   useEffect(() => {

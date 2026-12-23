@@ -1,6 +1,14 @@
 // Which room each tool sends a character to, and who the characters are.
+import type { AgentId } from '../store';
 
-export const ROOMS = [
+export interface Room {
+  id: string; icon: string; name: string; what: string;
+  tools?: string[];
+  /** tools whose names start with this go here too */
+  prefix?: string;
+}
+
+export const ROOMS: Room[] = [
   { id:'desk',     icon:'🛎️', name:'Front desk',     what:'Reading your request' },
   { id:'search',   icon:'🔍', name:'Search room',    what:'Finding files & text',
     tools:['Grep','Glob','LS','ToolSearch','WebSearch'] },
@@ -20,7 +28,9 @@ export const ROOMS = [
   { id:'lounge',   icon:'☕', name:'Lounge',         what:'Done, waiting for you' },
 ];
 
-export function roomFor(e) {
+interface RoutedEvent { status?: string; tool?: string; agent?: string }
+
+export function roomFor(e: RoutedEvent): string {
   if (e.status === 'prompt')   return 'desk';
   if (e.status === 'finished') return 'lounge';
   const t = e.tool || '';
@@ -30,11 +40,11 @@ export function roomFor(e) {
   }
   return 'meeting';
 }
-export const roomOf = e => ROOMS.find(r => r.id === roomFor(e));
+export const roomOf = (e: RoutedEvent) => ROOMS.find(r => r.id === roomFor(e))!;
 
 // who did it: Claude, or Codex (events from codex_watcher.py carry agent:"codex")
-export const AGENTS = {
+export const AGENTS: Record<AgentId, { name: string; color: string; glyph: string; dx?: number }> = {
   claude: { name:'Claude', color:'#d97757', glyph:'✻' },
   codex:  { name:'Codex',  color:'#3f7fd9', glyph:'❖', dx:-50 },   // dx: stands beside Claude, not on him
 };
-export const agentOf = e => e.agent === 'codex' ? 'codex' : 'claude';
+export const agentOf = (e: { agent?: string }): AgentId => e.agent === 'codex' ? 'codex' : 'claude';

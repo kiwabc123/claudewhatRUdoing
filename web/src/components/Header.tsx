@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useStore } from '../store';
-import { legacy } from '../legacy';
+import { clearAll } from '../events';
 
 const OFFLINE = 'Viewer offline. Start viewer.py again to reconnect.';
 
@@ -8,8 +8,16 @@ export function Header() {
   const connected = useStore(s => s.connected);
   const now = useStore(s => s.now);
   const offline = connected === false;
+  // sticky things below the header need its height
+  const header = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const el = header.current!;
+    const resized = new ResizeObserver(() => document.documentElement.style.setProperty('--headh', el.offsetHeight + 'px'));
+    resized.observe(el);
+    return () => resized.disconnect();
+  }, []);
   return (
-    <header>
+    <header ref={header}>
       <span className={connected ? 'dot live' : 'dot'} id="live"
             title={connected ? 'Connected to the viewer' : 'Not connected to the viewer'}></span>
       <h1>Claude's office</h1>
@@ -32,7 +40,7 @@ function ClearButton() {
       return;
     }
     setArmed(false);
-    await legacy?.clearAll();
+    await clearAll();
   };
   return (
     <button id="clear" className={armed ? 'danger' : undefined} onClick={click}>

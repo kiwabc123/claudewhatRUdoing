@@ -4,14 +4,13 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AGENT_IDS, AGENT_NAMES, setState, useStore, type AgentId } from '../store';
 import { searchChats, readUsage, UsageError, type ChatSearchResult, type Usage } from '../api';
 import { useInterval, useTick } from '../hooks';
-import type { LogGroup, LogRow } from '../legacyTypes';
+import { groups as logGroupList, revealGroup, type LogGroup } from '../log';
 import { loadTasks, saveTasks, setPendingTask, type Task } from '../tasks';
-import { legacy } from '../legacy';
 import { focusPrompt, getChat, post, setDraft, switchAgent } from '../chat';
-import { dur } from '../legacy/util.js';
+import { dur } from '../util';
 
-/** the activity log's requests (none until the page code has started) */
-const logGroups = (): LogGroup[] => legacy?.groups ?? [];
+/** the activity log's requests, oldest first */
+const logGroups = (): LogGroup[] => logGroupList;
 type Tab = 'chats' | 'tasks' | 'usage';
 const TABS: [Tab, string, string][] = [
   ['chats', 'wsChats', 'Chats'], ['tasks', 'wsBoard', 'Tasks'], ['usage', 'wsMonitor', 'Usage & research'],
@@ -189,8 +188,7 @@ const EMPTY: Record<Lane, string> = {
 
 function viewLog(g: LogGroup, close: () => void) {
   close();
-  g.el.open = true;
-  g.el.scrollIntoView({ block: 'start' });
+  revealGroup(g);
 }
 
 // the whole card opens it; Enter or Space does the same from the keyboard
@@ -213,7 +211,7 @@ function Board({ openChat, close }: { openChat: OpenChat; close: () => void }) {
   const [auto, setAuto] = useState(showAuto);
   const update = (next: Task[]) => { setTasks(next); saveTasks(next); };
 
-  // the requests change in place in the legacy log: re-render when the recent ones change
+  // the requests change in place in the log: re-render when the recent ones change
   const snapshot = useRef('');
   const [, setVersion] = useState(0);
   useInterval(() => {
@@ -300,8 +298,7 @@ function researchRows(limit: number) {
   const out: ResearchRow[] = [], groups = logGroups();
   for (let i = groups.length - 1; i >= 0 && out.length < limit; i--) {
     const g = groups[i];
-    for (const li of Array.from(g.list.children).reverse()) {
-      const r = (li as HTMLElement & { _row?: LogRow })._row;
+    for (const r of [...g.rows].reverse()) {
       const tool = r?.e.tool || '';
       if (!r || !RESEARCH.test(tool) || /^toolsearch$/i.test(tool)) continue;
       const detail = String(r.e.detail || '');
@@ -351,7 +348,7 @@ function Monitor() {
       err => { if (!abort.signal.aborted) setUsage({ kind: 'error', message: err instanceof UsageError ? err.message : String(err) }); });
     return () => abort.abort();
   }, [reload]);
-  // the counts change in place in the legacy log: refresh every 2 s, usage every 30 s
+  // the counts change in place in the log: refresh every 2 s, usage every 30 s
   const tick = useTick(2000);
   useEffect(() => { if (tick && tick % 15 === 0) setReload(n => n + 1); }, [tick]);
 

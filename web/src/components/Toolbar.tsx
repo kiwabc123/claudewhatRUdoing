@@ -1,8 +1,8 @@
 import { useEffect } from 'react';
 import { AGENT_IDS, AGENT_NAMES, setState, useStore, type AgentId, type AgentState } from '../store';
 import { useSavedSetting } from '../hooks';
-import { LIGHTING, type Lighting } from '../legacyTypes';
-import { legacy } from '../legacy';
+import { LIGHTING, view3d, type Lighting } from '../office/view3d';
+import { allChars } from '../office/office';
 
 const LIGHTING_NAMES: Record<Lighting, string> = { auto: 'Auto', day: 'Day', sunset: 'Sunset', night: 'Night' };
 const LEGEND_2D = 'Numbers count the actions in each room since the log was last cleared.';
@@ -20,9 +20,9 @@ export function Toolbar() {
   const show3dControls = has3d && !flat;
 
   // hand the settings to the 3D office once it has loaded, and whenever they change
-  useEffect(() => { if (has3d) window.view3d?.setFlat(flat); }, [has3d, flat]);
-  useEffect(() => { if (has3d) window.view3d?.setDetail(detail === '1'); }, [has3d, detail]);
-  useEffect(() => { if (has3d) window.view3d?.setLighting(lighting); }, [has3d, lighting]);
+  useEffect(() => { if (has3d) view3d()?.setFlat(flat); }, [has3d, flat]);
+  useEffect(() => { if (has3d) view3d()?.setDetail(detail === '1'); }, [has3d, detail]);
+  useEffect(() => { if (has3d) view3d()?.setLighting(lighting); }, [has3d, lighting]);
 
   return (
     <div id="officebar">
@@ -31,7 +31,7 @@ export function Toolbar() {
       </button>
       {has3d && <button id="view" onClick={() => setView(flat ? '3d' : '2d')}>{flat ? '3D view' : '2D view'}</button>}
       {show3dControls && <>
-        <button id="resetview" onClick={() => window.view3d?.resetView()}>Reset view</button>
+        <button id="resetview" onClick={() => view3d()?.resetView()}>Reset view</button>
         <button id="carddetail" aria-pressed={detail === '1'} onClick={() => setDetail(detail === '1' ? '0' : '1')}>
           {detail === '1' ? 'Short cards' : 'Card details'}
         </button>
@@ -51,9 +51,10 @@ export function Toolbar() {
 function FindButton({ agent }: { agent: AgentId }) {
   const present = useStore(s => s.present.includes(agent));
   const find = () => {
-    if (document.getElementById('office3d')!.offsetHeight && window.view3d) window.view3d.focusAgent(agent);
+    const view = view3d();
+    if (document.getElementById('office3d')?.offsetHeight && view) view.focusAgent(agent);
     else {
-      const actor = legacy?.allChars().find(c => c.a === agent)?.el;
+      const actor = allChars().find(c => c.a === agent)?.el;
       if (!actor) return;
       actor.scrollIntoView({ block: 'center', inline: 'center' });
       actor.classList.add('located');
