@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { STLLoader } from 'three/addons/loaders/STLLoader.js';
+import { searchLog } from '../log';
 
 const state = window.officeState();
 const host = document.getElementById('office3d');
@@ -508,11 +509,8 @@ renderer.domElement.addEventListener('pointermove', ev => {
 renderer.domElement.addEventListener('pointerleave', () => { tip.hidden = true; hovered = null; });
 renderer.domElement.addEventListener('pointerup', ev => {
   if (!downAt || Math.hypot(ev.clientX - downAt[0], ev.clientY - downAt[1]) > 5) return;   // a drag, not a click
-  const b = blockAt(ev), search = document.getElementById('search');
-  if (!b || !search) return;
-  search.value = b.f.name;
-  search.dispatchEvent(new Event('input', { bubbles:true }));
-  search.scrollIntoView({ behavior:reduceMotion ? 'auto' : 'smooth', block:'center' });
+  const b = blockAt(ev);
+  if (b) searchLog(b.f.name, !reduceMotion);   // find that file in the activity log
 });
 
 // ---------- a small key in the corner of the 3D box ----------

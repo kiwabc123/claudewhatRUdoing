@@ -4,6 +4,7 @@
 import { el, baseName, folderOf, shortDir } from './util.js';
 import { roomOf, agentOf, AGENTS } from './rooms.js';
 import { char, setBubble } from './office2d.js';
+import { cardKeyOf, mergeCard } from '../cardData';
 
 const cards = new Map();
 
@@ -29,10 +30,6 @@ export function showCardData(a, c) {
   if (window.view3d && window.view3d.activity) window.view3d.activity(a, c, c ? roomOf(c).id : null);
 }
 
-// the key an event's card is kept under: its action's id, or its prompt
-export const cardKeyOf = e => e.status === 'prompt' ? 'prompt:' + e.ts : e.id || 'ts:' + e.ts;
-export const mergeCard = (old, e) => old ? { ...old, ...e, tool:old.tool || e.tool, info:{ ...old.info, ...e.info } }
-                                         : { ...e, info:{ ...e.info } };
 
 export const clearCards = () => cards.clear();
 

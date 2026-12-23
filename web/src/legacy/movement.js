@@ -3,7 +3,7 @@
 // A long backlog makes it hurry and skip ahead. Claude and Codex move independently.
 import { allChars, place } from './office2d.js';
 import { showCard } from './cards.js';
-import { replay } from './replay.js';
+import { replay } from '../replay';
 
 export function startMovement() {
   setInterval(() => {

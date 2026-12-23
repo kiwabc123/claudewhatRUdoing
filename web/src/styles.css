@@ -317,3 +317,13 @@ h2 { font-size:14px; margin:0; color:var(--muted); font-weight:600; }
   cursor:pointer; opacity:.85; }
 .codeblock .copycode:hover, .codeblock .copycode:focus-visible { opacity:1; color:var(--text, #eee); }
 .codeblock .copycode.done { color:#4caf7d; border-color:#4caf7d; }
+/* the replay bar under the office */
+#replaybar { display:flex; flex-wrap:wrap; align-items:center; gap:6px 8px; margin:0 16px 12px; font-size:12px; }
+#replaybar select, #replaybar button { font-size:12px; }
+#replaybar .rp-ctl { display:contents; }
+#replaybar .rp-ctl[hidden] { display:none; }
+#replaybar #rp-pick { max-width:min(420px, 100%); }
+#replaybar #rp-pos { flex:1; min-width:120px; accent-color:var(--accent, #d97757); }
+#replaybar #rp-label { color:var(--muted, #aaa); font-variant-numeric:tabular-nums; overflow:hidden;
+  text-overflow:ellipsis; white-space:nowrap; max-width:100%; }
+body.replaying #office3d, body.replaying #office { outline:2px dashed var(--accent, #d97757); outline-offset:-2px; }

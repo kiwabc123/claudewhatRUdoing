@@ -1,58 +1,60 @@
 // Reads new events from viewer.py every second and sends each one to the log, the office and
-// the status line. Also the "Clear log" button.
-import { $, oneAtATime } from './util.js';
-import { roomFor, agentOf, AGENTS } from './rooms.js';
-import { counts, setCount, char, allChars, place } from './office2d.js';
-import { trackCard, showCard, clearCards } from './cards.js';
-import { trackFile, clearFiles } from './files.js';
-import { remember, replay, stopReplay, clearHistory } from './replay.js';
-import { setNow, setConnected } from '../status';
-import { getState, setState } from '../store';
-import { rows, openGroup, groups, dayKey, newGroup, updateGroup, settle, newRow, setRowStatus,
-         applyFilter, clearLog } from './log.js';
+// the status line. Imports the legacy office modules directly, so it is itself only loaded after
+// React's first render (by legacy/main.js); components reach clearAll through ./legacy.
+import { roomFor, agentOf, AGENTS } from './legacy/rooms.js';
+import { counts as roomCounts, setCount, char, allChars, place } from './legacy/office2d.js';
+import { trackCard, showCard, clearCards } from './legacy/cards.js';
+import { trackFile, clearFiles } from './legacy/files.js';
+import { remember, replay, stopReplay, clearHistory } from './replay';
+import { setNow, setConnected } from './status';
+import { getState, setState, type AgentId, type AgentState } from './store';
+import { rows, openGroup, groups, dayKey, newGroup, touch, settle, newRow, setRowStatus,
+         logChanged, clearLog, type LogEvent } from './log';
 
+/** actions per room since the log was cleared (shown on the rooms) */
+const counts = roomCounts as Record<string, number>;
 let next = 0, firstLoad = true;
 
+interface AgentRun { busy?: boolean; issue?: AgentState; ts?: number }
+
 // each agent's badge in the toolbar (<AgentStates> shows them)
-function updateIndicators(agents, offline = false) {
+function updateIndicators(agents: Partial<Record<AgentId, AgentRun>> | null, offline = false) {
   const cutoff = Date.now() / 1000 - 900;
   const sessions = Object.values(openGroup);
-  const states = {};
-  for (const id of Object.keys(AGENTS)) {
+  const states = {} as Record<AgentId, AgentState>;
+  for (const id of Object.keys(AGENTS) as AgentId[]) {
     const run = agents?.[id] || {};
     const active = sessions.filter(g => g.agent === id && g.state === 'working' && g.last >= cutoff);
-    const issue = run.issue && run.ts >= cutoff && !sessions.some(g => g.agent === id && g.start > run.ts);
+    const issue = run.issue && (run.ts || 0) >= cutoff && !sessions.some(g => g.agent === id && g.start > (run.ts || 0));
     states[id] = offline ? 'Offline'
       : active.some(g => g.running.size) ? 'Working'
       : run.busy || active.length ? 'Thinking'
-      : issue ? run.issue : 'Idle';
+      : issue ? run.issue! : 'Idle';
   }
   const old = getState().agentStates;
-  if (Object.keys(states).some(id => states[id] !== old[id])) setState({ agentStates: states });
+  if ((Object.keys(states) as AgentId[]).some(id => states[id] !== old[id])) setState({ agentStates: states });
 }
 
-function render(e) {
+function render(e: LogEvent) {
   remember(e);                                       // kept for replays
   const rid = roomFor(e);
-  let g = openGroup[e.session];
+  let g = openGroup[e.session || ''];
   if (e.status === 'prompt') {
     if (g) settle(g, 'stopped', e.ts);
-    g = newGroup(e, e.detail);
+    g = newGroup(e, e.detail || null);
     counts.desk++; setCount('desk');
-    updateGroup(g);
   } else if (e.status === 'finished') {
     if (g) settle(g, e.stopped ? 'stopped' : 'done', e.ts);
   } else {
     g = g || newGroup(e, null);
-    let r = e.id && rows[e.id];
+    let r = e.id ? rows[e.id] : undefined;
     if (!r) { r = newRow(e, g); counts[rid]++; setCount(rid); }
     setRowStatus(r, e.status, e);
-    if (e.status === 'running') { g.running.add(e.id); g.state = 'working'; }
-    else { g.running.delete(e.id); if (e.status === 'failed') g.failed++; }
-    updateGroup(g);
+    if (e.status === 'running') { g.running.add(e.id!); g.state = 'working'; }
+    else { g.running.delete(e.id!); if (e.status === 'failed') g.failed++; }
+    touch(g);
   }
   if (g) g.last = e.ts;
-  $('empty').hidden = true;
   setNow(e);
 
   // move on start of an action, a prompt, a failure, or finishing;
@@ -68,7 +70,7 @@ function render(e) {
 async function poll() {
   try {
     const r = await fetch('/events?since=' + next);
-    const d = await r.json();
+    const d: { events: LogEvent[]; next: number; agents?: Partial<Record<AgentId, AgentRun>> } = await r.json();
     if (d.next < next) { reset(); return; }          // log was cleared
     d.events.forEach(render);
     next = d.next;
@@ -76,16 +78,16 @@ async function poll() {
       for (const c of allChars()) place(c.a, c.current, false, false, c.file);
       // keep the newest 3 requests open, but only today's
       const today = dayKey(Date.now() / 1000);
-      groups.forEach((g, i) => { if (i < groups.length - 3 || g.day.key !== today) g.el.open = false; });
+      groups.forEach((g, i) => { if (i < groups.length - 3 || g.day !== today) { g.open = false; touch(g); } });
       // requests silent for 15+ minutes were cut off (Ctrl+C, closed window) and will never finish
       const stale = Date.now() / 1000 - 900;
       groups.forEach(g => { if (g.state === 'working' && g.last < stale) settle(g, 'stopped', g.last); });
       firstLoad = false;
-    }
-    if (d.events.length) applyFilter();
-    updateIndicators(d.agents);
+      logChanged();
+    } else if (d.events.length) logChanged();
+    updateIndicators(d.agents || null);
     setConnected(true);
-  } catch (err) {
+  } catch {
     updateIndicators(null, true);
     setConnected(false);
   }
@@ -102,13 +104,20 @@ function reset() {
   for (const c of allChars()) { c.queue.length = 0; showCard(c.a, null); place(c.a, 'lounge', true); }
 }
 
+let polling = false;
 export function startEvents() {
-  const pollLog = oneAtATime(poll);
-  pollLog(); setInterval(pollLog, 1000);
+  // never start a poll while the last one is still waiting, or a slow viewer gets every event twice
+  const pollLog = async () => {
+    if (polling) return;
+    polling = true;
+    try { await poll(); } finally { polling = false; }
+  };
+  pollLog();
+  setInterval(pollLog, 1000);
 }
 
-// "Clear log" in the header (<Header> asks for the second click)
+/** "Clear log" in the header (<Header> asks for the second click) */
 export async function clearAll() {
-  await fetch('/clear', { method:'POST', headers:{ 'Content-Type':'application/json' }, body:'{}' });
+  await fetch('/clear', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
   reset();
 }

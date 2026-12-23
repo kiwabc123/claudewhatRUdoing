@@ -99,11 +99,16 @@ web/                      the page: React + TypeScript, built with Vite
     components/           Header (status line, Clear log), Toolbar (view settings, Find,
                           agent badges), Workspace (chats, tasks, usage & research),
                           ChatPanel with AskForm ("/" menu, mode, send), Images, CwdBar
-                          (folder and saved-chat picker)
+                          (folder and saved-chat picker), LogSection (activity log,
+                          search, filter), ReplayBar
     store.ts              state shared by components and the legacy code (useStore)
     status.ts             the status line and each agent's latest status
     chat.ts               the chat: who you talk to, messages and polling, draft, sending
     markdown.ts           Markdown for replies, copying, image labels
+    events.ts             reads new events, feeds the log, the office and the indicators
+    log.ts                the activity log's requests and actions, search and filter
+    replay.ts             replaying an earlier request step by step
+    cardData.ts           what an activity card shows, merged from events
     api.ts, tasks.ts      typed calls to viewer.py; the Workspace's task queue
     hooks.ts              useInterval, useTick, useSavedSetting
     legacy.ts             starts the legacy code once the page has rendered, and passes
@@ -113,10 +118,8 @@ web/                      the page: React + TypeScript, built with Vite
       rooms.js            rooms, which tools go where, the two characters
       office2d.js         2D rooms and characters
       files.js            files read or changed, for the 3D code city
-      replay.js           replaying an earlier request step by step
       office3d.js         3D office (loads last, so the page works without it)
       movement.js, cards.js  each character's walking queue and activity card
-      events.js, log.js   reading events; the activity log, search and filter
       util.js             shared helpers
 viewer/dist/              the built page that viewer.py serves (committed, so using the plugin needs only Python)
 office.cmd, office.sh     launchers
