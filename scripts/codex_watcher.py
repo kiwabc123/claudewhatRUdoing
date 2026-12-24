@@ -104,6 +104,7 @@ class Session:
         self.cells = {}    # cell id -> call_id of the exec script that owns it
         self.order = []    # open call ids, oldest first
         self.awaiting = []  # closed by their output before their item_completed came, oldest first
+        self.prompted = False  # this turn's prompt event was sent (several log lines can announce it)
 
     def base(self, stamp, **kw):
         e = {"ts": ts_of(stamp), "session": self.id, "agent": "codex", "source": "codex"}
@@ -120,10 +121,17 @@ class Session:
             self.cwd = str(p.get("cwd") or "")
         elif kind == "turn_context" and p.get("cwd"):
             self.cwd = str(p["cwd"])
+        elif pt == "task_started":
+            self.prompted = False   # a new turn; its prompt comes next
+        elif pt == "user_message" and kind == "event_msg":
+            # logged as soon as you send, long before the first tool call: walk to the front desk now
+            yield from self.prompt(str(p.get("message") or ""), stamp)
         elif pt == "task_complete":
+            self.prompted = False
             yield from self.close_all(stamp)
             yield self.base(stamp, event="Stop", status="finished", detail="Codex finished responding")
         elif pt == "turn_aborted":
+            self.prompted = False
             yield from self.close_all(stamp)
             yield self.base(stamp, event="Stop", status="finished", stopped=True, detail="Stopped")
         elif pt in ("custom_tool_call", "function_call"):
@@ -217,13 +225,20 @@ class Session:
         for cid in list(self.order):
             yield from self.finish(cid, stamp)
 
+    def prompt(self, text, stamp):
+        """One prompt event per turn, from whichever log line announces it first."""
+        if self.prompted:
+            return
+        self.prompted = True
+        self.awaiting = []   # a new turn: earlier calls won't get their items now
+        yield self.base(stamp, event="UserPromptSubmit", status="prompt", detail=short(text))
+
     # ---------- finished actions ----------
     def on_item(self, it, stamp):
         t = it.get("type")
         if t == "UserMessage":
             text = " ".join(c.get("text", "") for c in it.get("content") or [] if isinstance(c, dict))
-            self.awaiting = []   # a new turn: earlier calls won't get their items now
-            yield self.base(stamp, event="UserPromptSubmit", status="prompt", detail=short(text))
+            yield from self.prompt(text, stamp)
             return
         done = self.item_event(it, stamp)
         if not done:
