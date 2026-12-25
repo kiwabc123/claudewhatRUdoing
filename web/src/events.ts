@@ -13,6 +13,8 @@ import { rows, openGroup, groups, dayKey, newGroup, touch, settle, newRow, setRo
 let next = 0, firstLoad = true;
 
 interface AgentRun { busy?: boolean; issue?: AgentState; ts?: number }
+const finishedAt: Partial<Record<AgentId, number>> = {};   // when each agent last logged a finish
+const nudged = new Set<AgentId>();                         // sent to the desk only because it was busy
 
 // each agent's badge in the toolbar (<AgentStates> shows them)
 function updateIndicators(agents: Partial<Record<AgentId, AgentRun>> | null, offline = false) {
@@ -27,6 +29,22 @@ function updateIndicators(agents: Partial<Record<AgentId, AgentRun>> | null, off
       : active.some(g => g.running.size) ? 'Working'
       : run.busy || active.length ? 'Thinking'
       : issue ? run.issue! : 'Idle';
+  }
+  // Codex can think for a while before its first logged step: if the viewer says it's busy but it's
+  // still on the sofa with nowhere to go, send it to the front desk so it doesn't look idle
+  // (and back to the sofa if it stops being busy without logging anything). Just after a finish the
+  // run can still read as busy for a moment, so that doesn't count.
+  for (const id of Object.keys(AGENTS) as AgentId[]) {
+    const c = allChars().find(x => x.a === id);
+    if (!c || c.queue.length || replay.on) continue;
+    const busy = !!agents?.[id]?.busy && Date.now() - (finishedAt[id] || 0) > 5000;
+    if (busy && c.current === 'lounge') {
+      nudged.add(id);
+      c.queue.push({ room: 'desk', key: c.shownKey, file: null });
+    } else if (!busy && nudged.has(id) && c.current === 'desk') {
+      nudged.delete(id);
+      c.queue.push({ room: 'lounge', key: c.shownKey, file: null });
+    }
   }
   const old = getState().agentStates;
   if ((Object.keys(states) as AgentId[]).some(id => states[id] !== old[id])) setState({ agentStates: states });
@@ -61,6 +79,8 @@ function render(e: LogEvent) {
   // a finished action only refreshes its card if that card is showing
   // reads and edits also name the file, so the 3D view can walk to its block in the code city
   const a = agentOf(e), c = char(a), key = trackCard(e), file = trackFile(e, rid);
+  nudged.delete(a);   // real events decide where it goes from here
+  if (e.status === 'finished' && !firstLoad) finishedAt[a] = Date.now();
   if (e.status !== 'done') {
     if (firstLoad) { c.current = rid; c.file = file; showCard(a, key); }
     else c.queue.push({ room: rid, key, file });
